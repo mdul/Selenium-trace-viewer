@@ -78,7 +78,7 @@ public sealed class MSTestAdapter : ITestFrameworkAdapter
 }
 
 /// <summary>
-/// Called by the hooks the Selenium-trace-viewer.MSTest package adds to the test project
+/// Called by the hooks the TraceViewer.Selenium.MSTest package adds to the test project
 /// (<c>[GlobalTestInitialize]</c> and <c>[GlobalTestCleanup]</c>). Set the MSBuild property
 /// <c>SeleniumTraceAutoRegister</c> to <c>false</c> to leave them out and call these yourself.
 /// </summary>

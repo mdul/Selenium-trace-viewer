@@ -20,7 +20,7 @@ Add `.WithTracing()` where you create the driver. Install the matching [test fra
 Use a C# project targeting .NET 10 or .NET Framework 4.8 and install Chrome. For a test project, choose [one adapter](#test-frameworks). Each includes the core package. For a standalone console application, install the core package from your configured feed.
 
 ```bash
-dotnet add package Selenium-trace-viewer --prerelease
+dotnet add package TraceViewer.Selenium --prerelease
 ```
 
 This example keeps the trace even when the click succeeds. It uses a local page so you can try it without a test account.
@@ -122,7 +122,7 @@ o.UseStorage(new MyStorage());                            // anything else: impl
 
 ### Compatibility
 
-The core package targets **.NET Standard 2.0, .NET Framework 4.8 and .NET 10**. Shared automation libraries targeting `netstandard2.0` can reference `Selenium-trace-viewer` directly and call `WithTracing()` on an `IWebDriver`. Install the NUnit 4, MSTest 4 or xUnit v3 adapter in the test project that runs the browser. The adapters target `net48` and `net10.0`.
+The core package targets **.NET Standard 2.0, .NET Framework 4.8 and .NET 10**. Shared automation libraries targeting `netstandard2.0` can reference `TraceViewer.Selenium` directly and call `WithTracing()` on an `IWebDriver`. Install the NUnit 4, MSTest 4 or xUnit v3 adapter in the test project that runs the browser. The adapters target `net48` and `net10.0`.
 
 Requires **Selenium.WebDriver 4.44 or later in the 4.x series**. 4.44 renamed Selenium's assemblies, so a library built against an earlier 4.x doesn't load with it, and the other way round.
 
@@ -144,9 +144,9 @@ options.SetLoggingPreference("performance", LogLevel.All);   // only where DevTo
 Install the package for your test framework in the test project. Run only the matching command.
 
 ```bash
-dotnet add package Selenium-trace-viewer.NUnit --prerelease    # NUnit 4
-dotnet add package Selenium-trace-viewer.MSTest --prerelease   # MSTest 4
-dotnet add package Selenium-trace-viewer.Xunit --prerelease    # xUnit v3
+dotnet add package TraceViewer.Selenium.NUnit --prerelease    # NUnit 4
+dotnet add package TraceViewer.Selenium.MSTest --prerelease   # MSTest 4
+dotnet add package TraceViewer.Selenium.Xunit --prerelease    # xUnit v3
 ```
 
 When it's installed, every traced driver:
@@ -183,7 +183,7 @@ The figures exclude the new final redaction pass over saved text resources.
 |---|---|
 | [`TheInternet.NUnit`](samples/TheInternet.NUnit/TheInternetTests.cs) | Plain Selenium tests against [the-internet.herokuapp.com](https://the-internet.herokuapp.com): login, dynamic loading, a dropdown and checkboxes. Needs internet access. |
 | [`DemoShop`](samples/DemoShop) | The shop (an in-process web server with an embedded site and a JSON API), browser setup for Chrome, Edge and Firefox, and page objects. |
-| [`DemoShop.NUnit`](samples/DemoShop.NUnit/ShopTests.cs) | Plain `[SetUp]`/`[TearDown]` with `Selenium-trace-viewer.NUnit`, one `[TestFixture]` per browser, and a fixture that shares one signed-in browser between tests. |
+| [`DemoShop.NUnit`](samples/DemoShop.NUnit/ShopTests.cs) | Plain `[SetUp]`/`[TearDown]` with `TraceViewer.Selenium.NUnit`, one `[TestFixture]` per browser, and a fixture that shares one signed-in browser between tests. |
 | [`DemoShop.MSTest`](samples/DemoShop.MSTest/ShopTests.cs) | `MSTestTraceTestBase`, one `[TestClass]` per browser, and a shared browser per class. |
 | [`DemoShop.Xunit`](samples/DemoShop.Xunit/ShopTests.cs) | xUnit v3: a driver per test, and a class fixture that shares a signed-in browser. |
 
@@ -259,7 +259,7 @@ To deep-link to an action, add its ID to the URL: `trace.html#call-0007`, or `tr
 
 ```
 src/SeleniumTraceViewer             the package: tracing, trace file, HTML viewer (Export/Viewer/*)
-src/SeleniumTraceViewer.NUnit       Selenium-trace-viewer.NUnit (also .MSTest, .Xunit): test framework integration
+src/SeleniumTraceViewer.NUnit       TraceViewer.Selenium.NUnit (also .MSTest, .Xunit): test framework integration
 benchmarks/                         overhead measurements (docs/performance.md)
 tests/SeleniumTraceViewer.Tests     unit tests, offline browser tests (Pages/), live demo test
 tests/PackageSmoke                  clean installs, README, viewer, outcomes and attachments

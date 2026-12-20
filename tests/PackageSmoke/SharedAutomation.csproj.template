@@ -6,6 +6,6 @@
     <WarningsAsErrors>$(WarningsAsErrors);NU1701</WarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Selenium-trace-viewer" Version="[$(SmokeVersion)]" />
+    <PackageReference Include="TraceViewer.Selenium" Version="[$(SmokeVersion)]" />
   </ItemGroup>
 </Project>

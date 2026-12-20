@@ -12,7 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- In your own project: <PackageReference Include="Selenium-trace-viewer" Version="..." /> -->
+    <!-- In your own project: <PackageReference Include="TraceViewer.Selenium" Version="..." /> -->
     <ProjectReference Include="..\..\src\SeleniumTraceViewer\SeleniumTraceViewer.csproj" />
   </ItemGroup>
 

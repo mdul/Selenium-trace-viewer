@@ -3,8 +3,8 @@
   <Import Project="..\Packaging.props" />
 
   <PropertyGroup>
-    <PackageId>Selenium-trace-viewer.Xunit</PackageId>
-    <Description>Connects Selenium-trace-viewer to xUnit v3: traces are named after the test, kept when the test fails (including assertion failures), attached to the test result, and split per test for drivers shared by a fixture. No base class or code needed.</Description>
+    <PackageId>TraceViewer.Selenium.Xunit</PackageId>
+    <Description>Connects TraceViewer.Selenium to xUnit v3: traces are named after the test, kept when the test fails (including assertion failures), attached to the test result, and split per test for drivers shared by a fixture. No base class or code needed.</Description>
     <PackageTags>selenium;webdriver;trace;tracing;test;debugging;xunit</PackageTags>
   </PropertyGroup>
 

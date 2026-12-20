@@ -33,6 +33,6 @@
     <ProjectReference Include="..\..\src\SeleniumTraceViewer.NUnit\SeleniumTraceViewer.NUnit.csproj" />
   </ItemGroup>
 
-  <Import Project="..\..\src\SeleniumTraceViewer.NUnit\buildTransitive\Selenium-trace-viewer.NUnit.targets" />
+  <Import Project="..\..\src\SeleniumTraceViewer.NUnit\buildTransitive\TraceViewer.Selenium.NUnit.targets" />
 
 </Project>

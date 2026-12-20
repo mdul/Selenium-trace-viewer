@@ -8,7 +8,7 @@
     <RootNamespace>SeleniumTraceViewer</RootNamespace>
     <SeleniumVersion Condition="'$(SeleniumVersion)' == ''">4.44.0</SeleniumVersion>
 
-    <PackageId>Selenium-trace-viewer</PackageId>
+    <PackageId>TraceViewer.Selenium</PackageId>
     <Description>Records Selenium 4 test runs (actions, DOM snapshots, screenshots, console, network and every WebDriver command) into trace files, with an optional self-contained HTML viewer. Add .WithTracing() where the driver is created.</Description>
     <PackageTags>selenium;webdriver;trace;tracing;test;debugging;screenshots;dom-snapshot;nunit;mstest;xunit</PackageTags>
   </PropertyGroup>

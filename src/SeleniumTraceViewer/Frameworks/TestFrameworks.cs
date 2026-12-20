@@ -41,7 +41,7 @@ public sealed class TestResultInfo
 }
 
 /// <summary>
-/// Connects the tracer to a test framework. The Selenium-trace-viewer.NUnit, .MSTest and .Xunit
+/// Connects the tracer to a test framework. The TraceViewer.Selenium.NUnit, .MSTest and .Xunit
 /// packages implement it; implement it yourself for another framework and register it with
 /// <see cref="TestFrameworks.Use"/>.
 /// </summary>

@@ -65,7 +65,7 @@ public sealed class XunitAdapter : ITestFrameworkAdapter
 }
 
 /// <summary>
-/// Reports the end of every test to the tracer. The Selenium-trace-viewer.Xunit package adds
+/// Reports the end of every test to the tracer. The TraceViewer.Selenium.Xunit package adds
 /// <c>[assembly: SeleniumTrace]</c> to the test project; set the MSBuild property
 /// <c>SeleniumTraceAutoRegister</c> to <c>false</c> to leave it out and apply it yourself.
 /// </summary>

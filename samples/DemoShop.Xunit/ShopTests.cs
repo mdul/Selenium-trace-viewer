@@ -31,7 +31,7 @@ public class FirefoxShopTests(ShopFixture shop) : ShopTests(shop) { protected ov
 
 /// <summary>
 /// A browser per test, created the usual way plus <c>.WithTracing()</c> and quit in
-/// <see cref="Dispose"/>. The Selenium-trace-viewer.Xunit package does the rest: it names each
+/// <see cref="Dispose"/>. The TraceViewer.Selenium.Xunit package does the rest: it names each
 /// trace after its test and keeps it when the test fails (assertion failures included).
 /// </summary>
 public abstract class ShopTests(ShopFixture fixture) : IDisposable

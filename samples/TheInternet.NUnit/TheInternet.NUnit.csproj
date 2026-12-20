@@ -16,10 +16,10 @@
   <ItemGroup>
     <!-- For the shared browser setup (Browsers.Create). -->
     <ProjectReference Include="..\DemoShop\DemoShop.csproj" />
-    <!-- In your project: <PackageReference Include="Selenium-trace-viewer.NUnit" Version="..." /> -->
+    <!-- In your project: <PackageReference Include="TraceViewer.Selenium.NUnit" Version="..." /> -->
     <ProjectReference Include="..\..\src\SeleniumTraceViewer.NUnit\SeleniumTraceViewer.NUnit.csproj" />
   </ItemGroup>
 
-  <Import Project="..\..\src\SeleniumTraceViewer.NUnit\buildTransitive\Selenium-trace-viewer.NUnit.targets" />
+  <Import Project="..\..\src\SeleniumTraceViewer.NUnit\buildTransitive\TraceViewer.Selenium.NUnit.targets" />
 
 </Project>

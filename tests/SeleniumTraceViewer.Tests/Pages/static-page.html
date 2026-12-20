@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Static Demo Page</title>
+<style>
+body { font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; }
+.card { border: 1px solid #ccc; border-radius: 8px; padding: 20px; margin-bottom: 20px; }
+button { padding: 8px 16px; background: #0066cc; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 8px; }
+button:hover { background: #0052a3; }
+input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; width: 200px; }
+#result { margin-top: 12px; padding: 8px; background: #f0f8f0; border-radius: 4px; display: none; }
+</style>
+</head>
+<body>
+<h1>Selenium Trace POC — Static Page</h1>
+
+<div class="card">
+  <h2>Buttons</h2>
+  <button id="btn-primary" data-testid="primary-button">Primary Action</button>
+  <button id="btn-secondary" data-testid="secondary-button">Secondary Action</button>
+  <div id="result"></div>
+</div>
+
+<div class="card">
+  <h2>Form inputs</h2>
+  <input type="text" id="username" placeholder="Username" aria-label="Username">
+  <br><br>
+  <input type="password" id="password" placeholder="Password" aria-label="Password">
+  <br><br>
+  <button id="btn-login" data-testid="login-button">Login</button>
+</div>
+
+<div class="card">
+  <h2>Links</h2>
+  <a href="#section1" id="link1">Section 1</a> |
+  <a href="#section2" id="link2">Section 2</a>
+</div>
+
+<div id="section1"><h3>Section 1</h3><p>Content of section 1.</p></div>
+<div id="section2"><h3>Section 2</h3><p>Content of section 2.</p></div>
+
+<script>
+document.getElementById('btn-primary').addEventListener('click', function() {
+  console.log('Primary button clicked');
+  var r = document.getElementById('result');
+  r.style.display = 'block';
+  r.textContent = 'Primary action executed at ' + new Date().toISOString();
+});
+document.getElementById('btn-secondary').addEventListener('click', function() {
+  console.warn('Secondary button clicked');
+  document.getElementById('result').textContent = 'Secondary action executed';
+  document.getElementById('result').style.display = 'block';
+});
+document.getElementById('btn-login').addEventListener('click', function() {
+  var u = document.getElementById('username').value;
+  var p = document.getElementById('password').value;
+  console.log('Login attempt for user: ' + u);
+  if (!u || !p) {
+    console.error('Login failed: missing credentials');
+    document.getElementById('result').textContent = 'Error: enter username and password';
+    document.getElementById('result').style.display = 'block';
+    document.getElementById('result').style.background = '#fff0f0';
+  } else {
+    document.getElementById('result').textContent = 'Login successful for ' + u;
+    document.getElementById('result').style.display = 'block';
+    document.getElementById('result').style.background = '#f0f8f0';
+  }
+});
+</script>
+</body>
+</html>

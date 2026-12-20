@@ -1,0 +1,10 @@
+# Changelog
+
+## Unreleased preview
+
+- Record Selenium 4 tests on .NET Framework 4.8 and .NET 10. Export a ZIP or a self-contained HTML viewer.
+- Use the core package in .NET Standard 2.0 shared automation libraries.
+- Integrate with NUnit 4, MSTest 4 and xUnit v3. Wait for the framework verdict when a test disposes its browser early in failure-only mode. Attach local files as binary data in xUnit.
+- Preserve missing attribute values, trace stale clicks and asynchronous navigation, and track new windows and active elements.
+- Mask keyboard sequences, sanitize trace text before truncation, preserve JSON structure and scrub matching text in captured CSS, SVG and test names.
+- Keep missing resources offline and validate ZIP imports. Older HTML files need a new export to pick up viewer fixes.

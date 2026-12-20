@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demo Shop · Products</title>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body data-page="products">
+<header class="topbar">
+  <a class="brand" href="/products.html">🛒 Demo Shop</a>
+  <div class="filters">
+    <input id="search" type="search" placeholder="Search products" aria-label="Search products">
+    <select id="category" aria-label="Category">
+      <option value="">All categories</option>
+      <option>Fruit</option>
+      <option>Vegetables</option>
+      <option>Bakery</option>
+    </select>
+  </div>
+  <a id="cart-link" class="cart-link" href="/cart.html" data-testid="cart">Cart <span id="cart-count" class="badge">0</span></a>
+  <div id="account" class="account" tabindex="0">
+    <span>Account ▾</span>
+    <div id="account-menu" class="menu">
+      <p>Signed in as <b id="account-name"></b></p>
+      <button id="sign-out" type="button">Sign out</button>
+    </div>
+  </div>
+</header>
+<main class="page">
+  <p id="status" class="muted">Loading products…</p>
+  <div id="products" class="grid"></div>
+  <section class="recommendations">
+    <h2>Recommended for you</h2>
+    <p id="reco-status" class="muted">Loading…</p>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Dynamic Demo Page</title>
+<style>
+body { font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; }
+.card { border: 1px solid #ccc; border-radius: 8px; padding: 20px; margin-bottom: 20px; }
+button { padding: 8px 16px; background: #0066cc; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 8px; }
+#dynamic-list { list-style: none; padding: 0; margin-top: 12px; }
+#dynamic-list li { padding: 6px 10px; background: #f5f5f5; border-radius: 4px; margin-bottom: 4px; display: flex; justify-content: space-between; }
+.item-count { color: #888; font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>Dynamic Demo Page</h1>
+
+<div class="card">
+  <h2>Dynamic DOM Manipulation</h2>
+  <button id="btn-add" data-testid="add-item">Add Item</button>
+  <button id="btn-clear" data-testid="clear-items">Clear All</button>
+  <ul id="dynamic-list"></ul>
+  <div class="item-count" id="item-count">0 items</div>
+</div>
+
+<div class="card">
+  <h2>Console &amp; Errors</h2>
+  <button id="btn-log" data-testid="trigger-log">Trigger console.log</button>
+  <button id="btn-warn" data-testid="trigger-warn">Trigger console.warn</button>
+  <button id="btn-error" data-testid="trigger-error">Trigger console.error</button>
+  <button id="btn-throw" data-testid="trigger-throw">Trigger JS error</button>
+</div>
+
+<div class="card">
+  <h2>Network</h2>
+  <button id="btn-fetch-ok" data-testid="fetch-ok">Fetch (OK)</button>
+  <button id="btn-fetch-fail" data-testid="fetch-fail">Fetch (404)</button>
+  <div id="fetch-result" style="margin-top:8px;font-size:12px;color:#666"></div>
+</div>
+
+<script>
+var itemCount = 0;
+document.getElementById('btn-add').addEventListener('click', function() {
+  itemCount++;
+  var li = document.createElement('li');
+  li.id = 'item-' + itemCount;
+  li.innerHTML = 'Item ' + itemCount + ' <span style="color:#999;cursor:pointer" onclick="this.parentElement.remove();updateCount()">×</span>';
+  document.getElementById('dynamic-list').appendChild(li);
+  updateCount();
+  console.log('Added item ' + itemCount);
+});
+document.getElementById('btn-clear').addEventListener('click', function() {
+  document.getElementById('dynamic-list').innerHTML = '';
+  itemCount = 0;
+  updateCount();
+  console.log('List cleared');
+});
+function updateCount() {
+  var c = document.getElementById('dynamic-list').children.length;
+  document.getElementById('item-count').textContent = c + ' item' + (c === 1 ? '' : 's');
+}
+document.getElementById('btn-log').addEventListener('click', function() {
+  console.log('Info message from dynamic page at', new Date().toISOString());
+});
+document.getElementById('btn-warn').addEventListener('click', function() {
+  console.warn('Warning: something might be wrong');
+});
+document.getElementById('btn-error').addEventListener('click', function() {
+  console.error('Error: something went wrong in the application');
+});
+document.getElementById('btn-throw').addEventListener('click', function() {
+  setTimeout(function() {
+    throw new Error('Deliberate JS error from POC test');
+  }, 0);
+});
+document.getElementById('btn-fetch-ok').addEventListener('click', function() {
+  fetch('https://httpbin.org/get').then(function(r) {
+    document.getElementById('fetch-result').textContent = 'OK: ' + r.status + ' ' + r.statusText;
+  }).catch(function(e) {
+    document.getElementById('fetch-result').textContent = 'Error: ' + e.message;
+  });
+});
+document.getElementById('btn-fetch-fail').addEventListener('click', function() {
+  fetch('https://httpbin.org/status/404').then(function(r) {
+    console.error('Got status ' + r.status);
+    document.getElementById('fetch-result').textContent = 'Response: ' + r.status + ' Not Found';
+  }).catch(function(e) {
+    document.getElementById('fetch-result').textContent = 'Error: ' + e.message;
+  });
+});
+</script>
+</body>
+</html>

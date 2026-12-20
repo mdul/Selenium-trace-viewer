@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <!-- A Framework fallback would hide a missing .NET Standard asset. -->
+    <DisableImplicitAssetTargetFallback>true</DisableImplicitAssetTargetFallback>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1701</WarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Selenium-trace-viewer" Version="[$(SmokeVersion)]" />
+  </ItemGroup>
+</Project>

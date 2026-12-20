@@ -1,0 +1,13 @@
+bin/
+obj/
+*.user
+.vs/
+.claude/settings.local.json
+artifacts/
+out/
+selenium-traces/
+TestResults/
+driver-logs/
+/traces/
+*.trace.zip
+!samples/traces/*.trace.zip

@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\Packaging.props" />
+
+  <PropertyGroup>
+    <TargetFrameworks>$(TargetFrameworks);netstandard2.0</TargetFrameworks>
+    <AssemblyName>SeleniumTraceViewer</AssemblyName>
+    <RootNamespace>SeleniumTraceViewer</RootNamespace>
+    <SeleniumVersion Condition="'$(SeleniumVersion)' == ''">4.44.0</SeleniumVersion>
+
+    <PackageId>Selenium-trace-viewer</PackageId>
+    <Description>Records Selenium 4 test runs (actions, DOM snapshots, screenshots, console, network and every WebDriver command) into trace files, with an optional self-contained HTML viewer. Add .WithTracing() where the driver is created.</Description>
+    <PackageTags>selenium;webdriver;trace;tracing;test;debugging;screenshots;dom-snapshot;nunit;mstest;xunit</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The minimum supported Selenium. 4.44 renamed the assembly to Selenium.WebDriver.dll, so a
+         build against an older version can't load next to a newer one. Override with
+         -p:SeleniumVersion=x.y.z to build and test against another version. -->
+    <PackageReference Include="Selenium.WebDriver" Version="$(SeleniumVersion)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <!-- A modern host can select Selenium's net8.0 asset and lose its transitive
+         reference to the assembly that defines IAsyncDisposable in our public API. -->
+    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!-- Selenium's .NET Framework build (4.55 and others) is compiled against
+         System.Threading.Tasks.Extensions 4.2.4.0 but its package only pulls in an older one, so a
+         plain NUnit or xUnit project fails with FileLoadException when the driver starts.
+         Depending on the fixed version here makes it work for everyone who uses this package. -->
+    <PackageReference Include="System.Threading.Tasks.Extensions" Version="4.6.3" />
+    <!-- Match the ValueTuple facade referenced by recent Selenium builds on Framework. -->
+    <PackageReference Include="System.ValueTuple" Version="4.6.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Export\Viewer\viewer.html;Export\Viewer\viewer.css;Export\Viewer\viewer.js" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SeleniumTraceViewer.Tests" />
+  </ItemGroup>
+
+</Project>

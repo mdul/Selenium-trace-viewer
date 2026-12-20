@@ -1,0 +1,66 @@
+<Project>
+  <!-- Shared by the four packages: Selenium-trace-viewer and its .NUnit, .MSTest and .Xunit adapters. -->
+  <PropertyGroup>
+    <!-- Shared targets. The core library also targets .NET Standard 2.0. -->
+    <TargetFrameworks>net48;net10.0</TargetFrameworks>
+    <IsPackable>true</IsPackable>
+
+    <!-- Versions come from git tags (MinVer): tag v0.1.0-preview.1, v0.1.0, ... A commit after a tag
+         gets the next patch as a pre-release, e.g. 0.1.1-preview.0.3 (3 commits later). -->
+    <MinVerTagPrefix>v</MinVerTagPrefix>
+    <MinVerDefaultPreReleaseIdentifiers>preview.0</MinVerDefaultPreReleaseIdentifiers>
+    <MinVerMinimumMajorMinor>0.1</MinVerMinimumMajorMinor>
+
+    <!-- Debugging into the package: SourceLink (built into the SDK) and symbol packages. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Missing XML docs on public members; tightened before 1.0. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MinVer" Version="8.0.0" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <!-- Compiler-only polyfills (init, required, ranges, ModuleInitializer, ...) for net48 and netstandard2.0. Not a runtime dependency. -->
+    <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)..\assets\icon.png" Pack="true" PackagePath="\" />
+    <None Include="$(MSBuildThisFileDirectory)..\LICENSE" Pack="true" PackagePath="\" />
+    <None Include="$(MSBuildThisFileDirectory)..\NOTICE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!-- Align the PDB and nuspec even when a developer's origin is a private mirror.
+       Releases must use a commit from the canonical repository. -->
+  <Target Name="UsePackageRepositoryForSourceLink" AfterTargets="InitializeSourceControlInformationFromSourceControlManager">
+    <ItemGroup>
+      <SourceRoot Update="@(SourceRoot)" Condition="'%(SourceRoot.SourceControl)' == 'git' and '%(SourceRoot.NestedRoot)' == ''"
+                  RepositoryUrl="$(RepositoryUrl)" />
+    </ItemGroup>
+    <PropertyGroup>
+      <ScmRepositoryUrl>$(RepositoryUrl)</ScmRepositoryUrl>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="PackReadme" BeforeTargets="_GetPackageFiles">
+    <PropertyGroup>
+      <_PackedReadme>$(IntermediateOutputPath)README.md</_PackedReadme>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_PackedReadme)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="$([MSBuild]::Escape($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)PackageReadme.md').Replace('{PackageId}', '$(PackageId)').Replace('{Description}', '$(Description)'))))" />
+    <ItemGroup>
+      <None Include="$(_PackedReadme)" Pack="true" PackagePath="\" />
+    </ItemGroup>
+  </Target>
+</Project>

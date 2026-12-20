@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:; frame-src about: data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trace</title>
+<style>/*__VIEWER_CSS__*/</style>
+</head>
+<body>
+<header id="header">
+  <span id="status-badge"></span>
+  <span id="test-name"></span>
+  <span class="meta" id="counts"></span>
+  <div id="transport">
+    <button class="icon" id="btn-first" title="First snapshot (Home)">⏮</button>
+    <button class="icon" id="btn-prev" title="Previous snapshot (←)">◀</button>
+    <button class="icon" id="btn-play" title="Play / pause (Space)">▶</button>
+    <button class="icon" id="btn-next" title="Next snapshot (→)">▶|</button>
+    <button class="icon" id="btn-last" title="Last snapshot (End)">⏭</button>
+    <select id="speed" title="Playback speed">
+      <option value="0.25">0.25×</option>
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+    </select>
+    <span id="clock">0ms</span>
+  </div>
+  <button class="icon" id="btn-theme" title="Toggle dark mode">◐</button>
+</header>
+
+<div id="timeline">
+  <div id="tl-labels">
+    <div class="tl-label" style="height:var(--film-h)"></div>
+    <div class="tl-label">Actions</div>
+    <div class="tl-label">WebDriver</div>
+    <div class="tl-label">Network</div>
+    <div class="tl-label">Console</div>
+  </div>
+  <div id="tl-track">
+    <div id="tl-grid"></div>
+    <div id="tl-film"></div>
+    <div class="tl-lane" id="lane-actions"></div>
+    <div class="tl-lane" id="lane-commands"></div>
+    <div class="tl-lane" id="lane-network"></div>
+    <div class="tl-lane" id="lane-console"></div>
+    <div id="tl-hover"></div>
+    <div id="tl-playhead"></div>
+  </div>
+  <div id="tl-preview"><img alt=""><div class="pv-time"></div><div class="pv-title"></div></div>
+</div>
+
+<div id="workbench">
+  <div id="upper">
+    <aside id="sidebar">
+      <div class="tabbar" id="side-tabs">
+        <div class="tab active" data-side="actions">Actions</div>
+        <div class="tab" data-side="metadata">Metadata</div>
+      </div>
+      <div id="side-actions" class="side-pane">
+        <div id="sidebar-header">
+          <input id="search" type="text" placeholder="Filter actions">
+          <label title="Also list WebDriver commands the test sent outside traced actions (Text, GetDomProperty, Title…)">
+            <input type="checkbox" id="show-commands" checked> WebDriver calls
+          </label>
+        </div>
+        <div id="action-list"></div>
+      </div>
+      <div id="side-metadata" class="side-pane" hidden></div>
+    </aside>
+    <div class="splitter vertical" id="split-side"></div>
+
+    <section id="center">
+      <div class="tabbar" id="snapshot-bar">
+        <div id="phase-tabs">
+          <button class="tab" data-phase="action">Action</button>
+          <button class="tab" data-phase="before">Before</button>
+          <button class="tab" data-phase="after">After</button>
+        </div>
+        <div class="spacer"></div>
+        <div class="seg" id="mode-tabs">
+          <button data-mode="dom" class="active" title="Rendered DOM snapshot: scroll, hover, select, inspect">Snapshot</button>
+          <button data-mode="screenshot" title="Screenshot taken by WebDriver">Screenshot</button>
+          <button data-mode="tree" title="DOM tree with search">DOM</button>
+        </div>
+        <button class="icon" id="btn-pick" title="Pick a Selenium locator by clicking an element in the snapshot">⌖</button>
+      </div>
+      <div id="locator-bar">
+        <span class="lb-label">Locator</span>
+        <code id="locator-text">Click an element in the snapshot</code>
+        <button id="btn-copy-locator">Copy</button>
+        <span id="locator-count"></span>
+      </div>
+      <div id="snapshot-stage">
+        <div id="browser-frame">
+          <div id="browser-chrome">
+            <span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span>
+            <div id="snapshot-url"></div>
+          </div>
+          <div id="snapshot-frame-wrap"><iframe id="snapshot-frame" sandbox="allow-same-origin" title="DOM snapshot"></iframe></div>
+        </div>
+        <div id="pick-highlight"></div>
+        <div id="screenshot-view"></div>
+        <div id="tree-view">
+          <input id="dom-search" type="text" placeholder="Search DOM: text, tag, id, class, data-testid…">
+          <div id="dom-content"></div>
+        </div>
+        <div id="stage-empty">Select an action or scrub the timeline</div>
+      </div>
+      <div id="snapshot-when"></div>
+    </section>
+  </div>
+
+  <div class="splitter horizontal" id="split-details"></div>
+
+  <section id="details">
+    <div class="tabbar" id="detail-tabs">
+      <div class="dtab tab active" data-tab="call">Call</div>
+      <div class="dtab tab" data-tab="log">Log</div>
+      <div class="dtab tab" data-tab="errors">Errors</div>
+      <div class="dtab tab" data-tab="console">Console</div>
+      <div class="dtab tab" data-tab="network">Network</div>
+      <div class="dtab tab" data-tab="commands">WebDriver log</div>
+      <div class="dtab tab" data-tab="raw">Raw</div>
+    </div>
+    <div id="detail-content"></div>
+  </section>
+</div>
+<script type="application/json" id="trace-data">/*__TRACE_JSON__*/</script>
+<script type="application/json" id="trace-resources">/*__RESOURCES__*/</script>
+<script nonce="__NONCE__">/*__VIEWER_JS__*/</script>
+</body>
+</html>

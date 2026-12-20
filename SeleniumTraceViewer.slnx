@@ -1,0 +1,21 @@
+<Solution>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/SeleniumTraceViewer.Benchmarks/SeleniumTraceViewer.Benchmarks.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/DemoShop.MSTest/DemoShop.MSTest.csproj" />
+    <Project Path="samples/DemoShop.NUnit/DemoShop.NUnit.csproj" />
+    <Project Path="samples/DemoShop.Xunit/DemoShop.Xunit.csproj" />
+    <Project Path="samples/DemoShop/DemoShop.csproj" />
+    <Project Path="samples/TheInternet.NUnit/TheInternet.NUnit.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/SeleniumTraceViewer.MSTest/SeleniumTraceViewer.MSTest.csproj" />
+    <Project Path="src/SeleniumTraceViewer.NUnit/SeleniumTraceViewer.NUnit.csproj" />
+    <Project Path="src/SeleniumTraceViewer.Xunit/SeleniumTraceViewer.Xunit.csproj" />
+    <Project Path="src/SeleniumTraceViewer/SeleniumTraceViewer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SeleniumTraceViewer.Tests/SeleniumTraceViewer.Tests.csproj" />
+  </Folder>
+</Solution>

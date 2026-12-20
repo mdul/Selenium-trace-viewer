@@ -1,0 +1,7 @@
+<Project>
+  <!-- Adds [assembly: SeleniumTrace] so every test reports its end to the tracer.
+       Set <SeleniumTraceAutoRegister>false</SeleniumTraceAutoRegister> to leave it out. -->
+  <ItemGroup Condition="'$(SeleniumTraceAutoRegister)' != 'false' and '$(Language)' == 'C#'">
+    <Compile Include="$(MSBuildThisFileDirectory)SeleniumTraceViewer.NUnit.Hooks.cs" Visible="false" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="MSTest.TestAdapter" Version="4.5.3" />
+    <PackageReference Include="MSTest.TestFramework" Version="4.5.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DemoShop\DemoShop.csproj" />
+    <!-- In your project: <PackageReference Include="Selenium-trace-viewer.MSTest" Version="..." /> -->
+    <ProjectReference Include="..\..\src\SeleniumTraceViewer.MSTest\SeleniumTraceViewer.MSTest.csproj" />
+  </ItemGroup>
+
+  <!-- What the package does by itself; a project reference has to import it. -->
+  <Import Project="..\..\src\SeleniumTraceViewer.MSTest\buildTransitive\Selenium-trace-viewer.MSTest.targets" />
+
+</Project>

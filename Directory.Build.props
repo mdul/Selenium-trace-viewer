@@ -1,0 +1,17 @@
+<Project>
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Only projects that opt in are packed. -->
+    <IsPackable>false</IsPackable>
+
+    <Authors>Selenium-trace-viewer contributors</Authors>
+    <Copyright>Copyright 2026 the Selenium-trace-viewer authors</Copyright>
+    <PackageProjectUrl>https://github.com/mdul/Selenium-trace-viewer</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/mdul/Selenium-trace-viewer.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+  </PropertyGroup>
+</Project>

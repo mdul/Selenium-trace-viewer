@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Test-Packages.ps1 copies this to an isolated directory for each consumer. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(OS)' == 'Windows_NT'">net10.0;net48</TargetFrameworks>
+    <!-- The net8.0 host selects the netstandard2.0 core assembly. Allow a newer
+         runtime on agents with only the .NET 10 SDK installed. -->
+    <TargetFrameworks Condition="'$(SmokeFramework)' == 'Core'">$(TargetFrameworks);net8.0</TargetFrameworks>
+    <RollForward Condition="'$(TargetFramework)' == 'net8.0'">Major</RollForward>
+    <IsTestProject Condition="'$(SmokeFramework)' != 'Core'">true</IsTestProject>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <DefineConstants>$(DefineConstants);$(SmokeFramework)</DefineConstants>
+    <OutputType Condition="'$(SmokeFramework)' == 'Core' Or '$(SmokeFramework)' == 'Xunit'">Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Condition="'$(SmokeFramework)' == 'Core'" Include="../Shared/SharedAutomation.csproj" />
+    <PackageReference Condition="'$(SmokeFramework)' == 'Core'" Include="Selenium-trace-viewer" Version="[$(SmokeVersion)]" />
+    <PackageReference Condition="'$(SmokeFramework)' != 'Core'" Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Condition="'$(SmokeFramework)' != 'Core'" Include="Selenium-trace-viewer.$(SmokeFramework)" Version="[$(SmokeVersion)]" />
+    <PackageReference Condition="'$(SmokeFramework)' == 'NUnit'" Include="NUnit3TestAdapter" Version="6.4.0" />
+    <PackageReference Condition="'$(SmokeFramework)' == 'MSTest'" Include="MSTest.TestAdapter" Version="4.5.3" />
+    <PackageReference Condition="'$(SmokeFramework)' == 'Xunit'" Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+</Project>

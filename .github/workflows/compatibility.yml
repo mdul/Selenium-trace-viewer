@@ -1,0 +1,83 @@
+name: Compatibility
+
+# Runs the Demo Shop samples (samples/) on every browser and test framework the README claims.
+# Each job uploads the traces it recorded, so every run doubles as a set of example traces.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 5 * * 1' # weekly: catch new browser and Selenium releases
+
+permissions:
+  contents: read
+
+jobs:
+  samples:
+    name: ${{ matrix.framework }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        framework: [NUnit, MSTest, Xunit]
+    env:
+      # GitHub's Ubuntu and Windows images have Chrome, Edge and Firefox installed.
+      SAMPLE_BROWSERS: chrome,edge,firefox
+      # Fail instead of skipping when a browser can't start: a skipped browser isn't tested.
+      SAMPLE_REQUIRE_BROWSERS: '1'
+      # Verbose chromedriver/msedgedriver logs, uploaded when a step fails.
+      SAMPLE_DRIVER_LOG_DIR: ${{ github.workspace }}/driver-logs
+      # xUnit v3 test projects are executables: run them directly (works on every SDK).
+      RUN_TESTS: ${{ matrix.framework == 'Xunit' && 'dotnet run --project' || 'dotnet test' }} samples/DemoShop.${{ matrix.framework }} -c Release --no-build
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build samples/DemoShop.${{ matrix.framework }} -c Release
+
+      - name: Run samples on all browsers (keep every trace)
+        env:
+          SELENIUM_TRACE_MODE: 'on'
+          SELENIUM_TRACE_DIR: ${{ github.workspace }}/traces/all/{Browser}
+        run: $RUN_TESTS
+
+      - name: Retain-on-failure keeps only the failing test's traces
+        env:
+          SAMPLE_INCLUDE_FAILING: '1'
+          SELENIUM_TRACE_DIR: ${{ github.workspace }}/traces/failed/{Browser}
+        run: |
+          if $RUN_TESTS; then
+            echo "::error::The failing demo test passed"; exit 1
+          fi
+          found=$(find traces/failed -name '*.trace.zip' | sort)
+          echo "$found"
+          # Two tests fail on purpose, on 3 browsers. CartTotal_FailsOnPurpose fails only in an
+          # assertion: its trace is kept because the framework package reports the outcome.
+          [ "$(echo "$found" | grep -c .)" -eq 6 ] || { echo "::error::Expected 6 traces (2 failing tests x 3 browsers)"; exit 1; }
+          [ "$(echo "$found" | grep -c CartTotal_FailsOnPurpose)" -eq 3 ] || { echo "::error::Assertion-only failures lost their trace"; exit 1; }
+          if echo "$found" | grep -v -e DeliveryEstimate_FailsOnPurpose -e CartTotal_FailsOnPurpose; then
+            echo "::error::A passing test left a trace"; exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: traces-${{ matrix.framework }}-${{ matrix.os }}
+          path: traces/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: driver-logs-${{ matrix.framework }}-${{ matrix.os }}
+          path: driver-logs/
+          if-no-files-found: ignore

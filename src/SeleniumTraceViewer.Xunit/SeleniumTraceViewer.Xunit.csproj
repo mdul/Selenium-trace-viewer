@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\Packaging.props" />
+
+  <PropertyGroup>
+    <PackageId>Selenium-trace-viewer.Xunit</PackageId>
+    <Description>Connects Selenium-trace-viewer to xUnit v3: traces are named after the test, kept when the test fails (including assertion failures), attached to the test result, and split per test for drivers shared by a fixture. No base class or code needed.</Description>
+    <PackageTags>selenium;webdriver;trace;tracing;test;debugging;xunit</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SeleniumTraceViewer\SeleniumTraceViewer.csproj" />
+    <PackageReference Include="xunit.v3.extensibility.core" Version="4.0.4" />
+  </ItemGroup>
+
+  <!-- Adds the hook that registers the adapter to the test project (see buildTransitive/).
+       buildTransitive covers direct and transitive references; build/ is for older NuGet clients. -->
+  <ItemGroup>
+    <None Include="buildTransitive\*" Pack="true" PackagePath="buildTransitive\;build\" />
+    <Compile Remove="buildTransitive\*.cs" />
+  </ItemGroup>
+
+</Project>

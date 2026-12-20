@@ -1,0 +1,2 @@
+# Each exported viewer contains the entire recording, including large inline resources.
+samples/traces/*.html linguist-generated=true

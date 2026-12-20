@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Login</title></head>
+<body>
+  <form id="login" onsubmit="return false">
+    <input id="user" name="user">
+    <input id="pass" type="password" name="pass">
+    <input id="preset" type="password" value="preset-hunter2">
+    <div id="card" data-sensitive>4111 2222 3333 4444</div>
+    <button id="go" type="button">Sign in</button>
+  </form>
+  <p id="echo"></p>
+  <script>
+    document.getElementById('go').addEventListener('click', function () {
+      var p = document.getElementById('pass').value;
+      // A careless app that logs and shows the password: redaction must still remove it.
+      console.log('signing in with ' + p);
+      document.getElementById('echo').textContent = 'You typed ' + p;
+    });
+  </script>
+</body>
+</html>

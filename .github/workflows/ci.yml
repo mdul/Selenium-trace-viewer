@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # The library's own tests (unit + offline browser tests on headless Chrome), on the oldest
+    # and the newest Selenium it supports. 4.44 is the minimum: Selenium renamed its assemblies there.
+    # Windows runs net48 and net10.0. Ubuntu runs net10.0.
+    name: Tests (${{ matrix.os }}, Selenium ${{ matrix.selenium }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        selenium: ['4.44.0', '4.55.0']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build tests/SeleniumTraceViewer.Tests -c Release -p:SeleniumVersion=${{ matrix.selenium }}
+      - name: Test
+        env:
+          # Verbose chromedriver logs (DevTools traffic included), uploaded when a test fails.
+          STV_DRIVER_LOG_DIR: ${{ runner.temp }}/driver-logs
+        run: dotnet test tests/SeleniumTraceViewer.Tests -c Release --no-build -p:SeleniumVersion=${{ matrix.selenium }} --filter "Category!=Live"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: driver-logs-${{ matrix.os }}-${{ matrix.selenium }}
+          path: ${{ runner.temp }}/driver-logs
+          if-no-files-found: ignore
+
+  pack:
+    # Test the installed packages and the netstandard2.0 shared library before upload.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # MinVer computes the version from tags
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Pack
+        shell: bash
+        run: |
+          for p in SeleniumTraceViewer SeleniumTraceViewer.NUnit SeleniumTraceViewer.MSTest SeleniumTraceViewer.Xunit; do
+            dotnet pack src/$p -c Release -o artifacts
+          done
+      - name: Test installed packages
+        shell: pwsh
+        run: |
+          $params = @{ Feed = 'artifacts' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $params.ExpectedVersion = $env:GITHUB_REF_NAME -creplace '^v', ''
+          }
+          ./tests/PackageSmoke/Test-Packages.ps1 @params
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nupkg
+          overwrite: true
+          if-no-files-found: error
+          path: |
+            artifacts/*.nupkg
+            artifacts/*.snupkg

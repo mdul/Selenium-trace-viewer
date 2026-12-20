@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demo Shop · Cart</title>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body data-page="cart">
+<header class="topbar">
+  <a class="brand" href="/products.html">🛒 Demo Shop</a>
+  <a class="back" href="/products.html">← Continue shopping</a>
+</header>
+<main class="page">
+  <h1>Your cart</h1>
+  <table id="cart-table" class="card cart">
+    <thead><tr><th>Product</th><th>Quantity</th><th class="num">Price</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p id="empty" class="muted" hidden>Your cart is empty.</p>
+  <div class="summary">
+    <span>Total</span> <strong id="total">€0.00</strong>
+    <button type="button" class="primary" data-testid="checkout">Place order</button>
+  </div>
+  <p id="confirmation" class="success" role="status" hidden></p>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

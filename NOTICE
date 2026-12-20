@@ -1,0 +1,27 @@
+Selenium-trace-viewer
+Copyright 2026 the Selenium-trace-viewer authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software adapted from Playwright
+(https://github.com/microsoft/playwright), Copyright (c) Microsoft Corporation,
+licensed under the Apache License, Version 2.0:
+
+  - src/SeleniumTraceViewer/Capture/DomSnapshotCollector.cs
+    DOM serializer, adapted from packages/playwright-core/src/server/trace/recorder/snapshotterInjected.ts
+  - src/SeleniumTraceViewer/Export/Viewer/viewer.js
+    snapshot rendering and state restoration, adapted from
+    packages/trace-viewer/src/sw/snapshotRenderer.ts
+
+The adapted code was modified: it was ported to run through Selenium WebDriver,
+the snapshot format and attribute names were changed, and it was integrated into
+a different viewer.
+
+Playwright's NOTICE file states:
+
+  Playwright
+  Copyright (c) Microsoft Corporation
+
+  This software contains code derived from the Puppeteer project
+  (https://github.com/puppeteer/puppeteer), available under the Apache 2.0
+  license (https://github.com/puppeteer/puppeteer/blob/master/LICENSE).

@@ -1,0 +1,100 @@
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #f6f8fc;
+  color: #23314b;
+}
+a, button { color: inherit; text-decoration: none; font: inherit; cursor: pointer }
+a:focus-visible, button:focus-visible { outline: 2px solid #65bfff; outline-offset: -2px }
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+header, h1, nav, nav a, .links, .links a, footer, button { display: flex; align-items: center }
+header { background: #172236; color: white; justify-content: space-between; padding-inline: 18px; gap: 20px; white-space: nowrap }
+h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.4px; gap: 9px }
+h1 span { color: #a9cfff; font-size: 10px; text-transform: uppercase; letter-spacing: 1.1px; border: 1px solid #375479; padding: 2px 6px; border-radius: 4px }
+nav { gap: 3px; padding-block: 10px }
+nav a {
+  font-size: 13px;
+  font-weight: 500;
+  justify-content: center;
+  height: 36px;
+  color: #ccd6e6;
+  padding: 0 14px;
+  gap: 8px;
+  border-radius: 6px;
+}
+nav a::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #ff8283 }
+nav a[href="#checkout"]::before { background: #51d6a1 }
+nav a:hover, .links a:hover { background: #24334c; color: white }
+nav a[aria-current] { color: #fff; background: #34445e; box-shadow: inset 0 0 0 1px #465b7b }
+.links { gap: 5px; font-size: 13px; font-weight: 550; color: #e4ecfc }
+.links a { padding: 0 10px; border-radius: 6px; height: 34px }
+.links .install { display: block; background: #2563ce; color: #fff; line-height: 34px; margin-left: 4px; padding-inline: 13px }
+.install svg { width: 15px; height: 15px; vertical-align: -3px; margin-left: 5px }
+.links .install:hover { background: #3376e6 }
+main { position: relative; flex: 1; min-height: 0 }
+iframe { border: 0; display: block; width: 100%; height: 100% }
+#loading, noscript { position: absolute; inset: 0; background: #f6f8fc; display: grid; place-content: center; text-align: center; padding: 16px }
+#loading[hidden] { display: none }
+footer { min-height: 44px; padding: 5px 16px; gap: 18px; border-top: 1px solid #ced8e7; color: #465875; font-size: 13px }
+footer p { margin: 0; flex: 1 }
+button {
+  background: transparent;
+  white-space: nowrap;
+  border: none;
+  border-radius: 5px;
+  color: #1557af;
+  gap: 7px;
+  padding: 7px;
+  font-weight: 600;
+  font-size: 13px;
+}
+button svg { width: 16px; height: 16px }
+button:hover { background: #e2eafa }
+button:disabled { opacity: .55; cursor: wait }
+#jump::after { content: "→"; font-size: 16px; line-height: 1 }
+@media (max-width: 1040px) {
+  header { gap: 6px; padding-inline: 10px }
+  nav a { padding-inline: 9px }
+  .install span { display: none }
+  footer { padding-inline: 7px; gap: 10px; font-size: 12px }
+}
+@media (max-width: 885px) {
+  header { flex-wrap: wrap; padding-top: 5px; gap: 3px }
+  h1 { font-size: 15px }
+  nav { width: 100%; order: 2; padding: 0 0 6px }
+  nav a { flex: 1; height: 30px }
+  footer { justify-content: space-between }
+  footer p { display: none }
+}
+@media (max-width: 540px) {
+  header { padding-inline: 5px }
+  h1 { gap: 4px; font-size: 14px }
+  h1 img { width: 26px; height: 26px }
+  h1 span, .install svg { display: none }
+  .links { gap: 1px; font-size: 12px }
+  .links a, .links .install { margin: 0; padding-inline: 6px; height: 30px; line-height: 30px }
+  nav a { padding-inline: 3px; font-size: 11px; gap: 4px }
+  nav a::before { width: 6px; height: 6px }
+  footer { min-height: 38px; padding-block: 3px }
+  button { font-size: 12px }
+}
+@media (max-width: 350px) {
+  h1 { font-size: 12px }
+  h1 img { width: 22px; height: 22px }
+  .links a, .links .install { padding-inline: 4px }
+  nav a { font-size: 10px }
+}
+@media (max-height: 540px) {
+  footer { display: none }
+}
+@media (prefers-color-scheme: dark) {
+  body, #loading, noscript { background: #172236; color: #d3dded }
+  footer { color: #c5d0e0; border-top-color: #3a4760 }
+  button { color: #a9cfff }
+  button:hover { background: #24334c }
+}

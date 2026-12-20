@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore three recorded Selenium tests. Replay actions, inspect DOM snapshots and debug failed NUnit tests without installing anything.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#172236">
+  <title>Selenium Trace Viewer · Interactive demo</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="demo.css">
+  <script defer src="demo.js"></script>
+</head>
+<body>
+  <header>
+    <h1><img src="icon.png" alt="" width="34" height="34">Selenium Trace Viewer <span>Demo</span></h1>
+    <nav aria-label="Recorded tests">
+      <a href="#delivery" aria-current="page">Delivery timeout</a>
+      <a href="#cart">Cart mismatch</a>
+      <a href="#checkout">Checkout</a>
+    </nav>
+    <div class="links">
+      <a id="download" href="traces/delivery.html" download="delivery.html" aria-label="Download the selected trace as an offline HTML file" title="Download offline HTML">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+      </a>
+      <a href="https://github.com/mdul/Selenium-trace-viewer" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a class="install" href="https://www.nuget.org/packages/TraceViewer.Selenium" target="_blank" rel="noopener noreferrer" aria-label="Install with NuGet"><span>Install via </span>NuGet<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M5 5h10v10"/></svg></a>
+    </div>
+  </header>
+
+  <main>
+    <iframe id="viewer" title="Interactive recording of a Demo Shop test" referrerpolicy="no-referrer"></iframe>
+    <div id="loading" role="status">Opening the recording…</div>
+    <noscript>Enable JavaScript to replay the recorded tests.</noscript>
+  </main>
+
+  <footer>
+    <button id="replay" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.3 10a9 9 0 1 1 1.4 7"/></svg>
+      Replay from start
+    </button>
+    <p id="guide" aria-live="polite"></p>
+    <button id="jump" disabled>Jump to timeout</button>
+  </footer>
+
+  <!-- These layout changes apply inside the embedded viewer only. Offline downloads
+       remain the original standalone HTML exports from samples/traces. -->
+  <template id="compact">
+    <style>
+      /* Leave room for the snapshot below the demo navigation. */
+      @media (min-width: 741px) {
+        #details { height: 30% }
+      }
+      @media (max-width: 930px) {
+        #sidebar { width: 255px }
+        #snapshot-bar, #detail-tabs { overflow-x: auto; flex-shrink: 0 }
+        #mode-tabs, #phase-tabs, #btn-pick, #transport { flex-shrink: 0 }
+        #counts { display: none }
+        #test-name { max-width: none }
+        .tab { padding-inline: 8px }
+        .seg button { padding-inline: 7px }
+      }
+      @media (max-width: 740px) {
+        :root { --lane-h: 6px; --film-h: 32px; --label-w: 64px }
+        #header { gap: 5px; padding-inline: 7px; flex-wrap: wrap; height: auto; padding-block: 4px }
+        #test-name { max-width: calc(100% - 57px); font-size: 12px }
+        #btn-theme { margin-left: auto }
+        #transport { order: 1; width: 100%; justify-content: center }
+        #clock { font-size: 10px; min-width: 0 }
+        #transport button { min-width: 24px; padding-inline: 4px }
+        .tl-label { font-size: 8px }
+        #upper { flex-direction: column-reverse }
+        #sidebar { height: 39%; width: 100% !important; min-height: 100px; border-top: 1px solid var(--border) }
+        #side-tabs { position: absolute; right: 0; min-height: 28px }
+        #side-tabs .tab { font-size: 11px }
+        #side-actions, #side-metadata { padding-top: 30px }
+        #sidebar-header { position: absolute; margin-top: -30px; width: calc(100% - 135px); padding: 3px 6px }
+        #sidebar-header label { display: none }
+        #details { height: 28% }
+        #split-side { display: none }
+        #snapshot-when { display: none }
+        #snapshot-bar .tab { padding-inline: 4px; font-size: 11px }
+        #mode-tabs button { padding-inline: 4px; font-size: 10px }
+        #locator-bar { flex-wrap: wrap }
+        #detail-content { padding: 6px 9px }
+        .tl-tick:nth-child(even) span { display: none }
+      }
+      @media (max-height: 575px) {
+        #timeline { display: none }
+        #details { height: 30% }
+      }
+    </style>
+  </template>
+</body>
+</html>

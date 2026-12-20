@@ -4,7 +4,7 @@
 
 ## Install
 
-Use Selenium.WebDriver 4.44 or later in the 4.x series. The core `Selenium-trace-viewer` package supports .NET Standard 2.0 shared libraries, .NET Framework 4.8 and .NET 10. Install adapters in a .NET Framework 4.8 or .NET 10 test project.
+Use Selenium.WebDriver 4.44 or later in the 4.x series. The core `TraceViewer.Selenium` package supports .NET Standard 2.0 shared libraries, .NET Framework 4.8 and .NET 10. Install adapters in a .NET Framework 4.8 or .NET 10 test project.
 
 ```bash
 dotnet add package {PackageId} --prerelease
@@ -12,9 +12,9 @@ dotnet add package {PackageId} --prerelease
 
 Choose one adapter for your test framework. Each brings in the core package and registers its hook automatically.
 
-- [NUnit 4](https://www.nuget.org/packages/Selenium-trace-viewer.NUnit)
-- [MSTest 4](https://www.nuget.org/packages/Selenium-trace-viewer.MSTest)
-- [xUnit v3](https://www.nuget.org/packages/Selenium-trace-viewer.Xunit)
+- [NUnit 4](https://www.nuget.org/packages/TraceViewer.Selenium.NUnit)
+- [MSTest 4](https://www.nuget.org/packages/TraceViewer.Selenium.MSTest)
+- [xUnit v3](https://www.nuget.org/packages/TraceViewer.Selenium.Xunit)
 
 ## Record your first trace
 

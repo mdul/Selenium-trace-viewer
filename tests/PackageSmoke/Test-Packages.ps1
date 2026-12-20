@@ -6,9 +6,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false # The consumer tests deliberately fail.
 $Feed = (Resolve-Path -LiteralPath $Feed).Path
-$core = @(Get-ChildItem -LiteralPath $Feed -Filter 'Selenium-trace-viewer.*.nupkg' | Where-Object Name -Match '^Selenium-trace-viewer\.[0-9]')
+$coreId = 'TraceViewer.Selenium'
+$core = @(Get-ChildItem -LiteralPath $Feed -File | Where-Object Name -Like "$coreId.[0-9]*.nupkg")
 if ($core.Count -ne 1) { throw 'Expected one core package. Use an empty output folder when packing.' }
-$version = $core[0].Name -replace '^Selenium-trace-viewer\.', '' -replace '\.nupkg$', ''
+$version = $core[0].BaseName.Substring($coreId.Length + 1)
 if ($PSBoundParameters.ContainsKey('ExpectedVersion') -and $version -cne $ExpectedVersion) { throw "Expected $ExpectedVersion, found $version" }
 
 function Read-ZipText($zip, $entry) {
@@ -41,7 +42,7 @@ if ($LASTEXITCODE) { throw 'Run this check from the checkout used to pack.' }
 $packages = @(Get-ChildItem -LiteralPath $Feed -File | Where-Object Extension -In '.nupkg','.snupkg')
 if ($packages.Count -ne 8) { throw 'Expected four packages and four symbol packages.' }
 foreach ($suffix in @('', '.NUnit', '.MSTest', '.Xunit')) {
-    $id = "Selenium-trace-viewer$suffix"
+    $id = "$coreId$suffix"
     $packageTargets = @('net10.0', 'net48')
     if (!$suffix) { $packageTargets += 'netstandard2.0' }
     foreach ($extension in @('nupkg','snupkg')) {
@@ -71,7 +72,11 @@ foreach ($suffix in @('', '.NUnit', '.MSTest', '.Xunit')) {
                     if (!$sample) { throw 'No quick start in the core package' }
                 }
                 if ($suffix) {
-                    $deps = @($meta.dependencies.group.dependency | Where-Object id -eq 'Selenium-trace-viewer')
+                    # NuGet auto-imports targets named after the installed package ID.
+                    foreach ($folder in 'build', 'buildTransitive') {
+                        if (!$zip.GetEntry("$folder/$id.targets")) { throw "Missing $folder/$id.targets" }
+                    }
+                    $deps = @($meta.dependencies.group.dependency | Where-Object id -eq $coreId)
                     if ($deps.Count -ne 2 -or ($deps | Where-Object version -ne $version)) { throw "Wrong core dependency in $id" }
                 }
             }
@@ -96,7 +101,7 @@ $config = Join-Path $work 'NuGet.Config'
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
   </packageSources>
   <packageSourceMapping>
-    <packageSource key="local"><package pattern="Selenium-trace-viewer*" /></packageSource>
+    <packageSource key="local"><package pattern="$coreId*" /></packageSource>
     <packageSource key="nuget.org"><package pattern="*" /></packageSource>
   </packageSourceMapping>
 </configuration>

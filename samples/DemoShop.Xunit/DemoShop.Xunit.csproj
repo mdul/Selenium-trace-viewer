@@ -15,11 +15,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\DemoShop\DemoShop.csproj" />
-    <!-- In your project: <PackageReference Include="Selenium-trace-viewer.Xunit" Version="..." /> -->
+    <!-- In your project: <PackageReference Include="TraceViewer.Selenium.Xunit" Version="..." /> -->
     <ProjectReference Include="..\..\src\SeleniumTraceViewer.Xunit\SeleniumTraceViewer.Xunit.csproj" />
   </ItemGroup>
 
   <!-- What the package does by itself; a project reference has to import it. -->
-  <Import Project="..\..\src\SeleniumTraceViewer.Xunit\buildTransitive\Selenium-trace-viewer.Xunit.targets" />
+  <Import Project="..\..\src\SeleniumTraceViewer.Xunit\buildTransitive\TraceViewer.Selenium.Xunit.targets" />
 
 </Project>

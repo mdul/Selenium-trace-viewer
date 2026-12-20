@@ -34,7 +34,7 @@ public static class SampleSetup
 
 /// <summary>
 /// The same tests on each browser. A browser that isn't installed is reported as inconclusive.
-/// Uses the optional base class from Selenium-trace-viewer.MSTest, which creates and quits a
+/// Uses the optional base class from TraceViewer.Selenium.MSTest, which creates and quits a
 /// traced driver per test. The package names each trace after its test, keeps it when the
 /// test fails (assertion failures included) and attaches it to the test result.
 /// </summary>

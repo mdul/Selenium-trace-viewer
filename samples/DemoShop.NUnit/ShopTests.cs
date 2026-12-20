@@ -29,7 +29,7 @@ public sealed class SampleSetup
 
 /// <summary>
 /// A browser per test, created the usual way plus <c>.WithTracing()</c>. The
-/// Selenium-trace-viewer.NUnit package does the rest: it names each trace after its test, keeps
+/// TraceViewer.Selenium.NUnit package does the rest: it names each trace after its test, keeps
 /// it when the test fails (assertion failures included) and attaches it to the test result.
 /// </summary>
 [TestFixture(Browsers.Chrome)]

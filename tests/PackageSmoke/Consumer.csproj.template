@@ -15,9 +15,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Condition="'$(SmokeFramework)' == 'Core'" Include="../Shared/SharedAutomation.csproj" />
-    <PackageReference Condition="'$(SmokeFramework)' == 'Core'" Include="Selenium-trace-viewer" Version="[$(SmokeVersion)]" />
+    <PackageReference Condition="'$(SmokeFramework)' == 'Core'" Include="TraceViewer.Selenium" Version="[$(SmokeVersion)]" />
     <PackageReference Condition="'$(SmokeFramework)' != 'Core'" Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
-    <PackageReference Condition="'$(SmokeFramework)' != 'Core'" Include="Selenium-trace-viewer.$(SmokeFramework)" Version="[$(SmokeVersion)]" />
+    <PackageReference Condition="'$(SmokeFramework)' != 'Core'" Include="TraceViewer.Selenium.$(SmokeFramework)" Version="[$(SmokeVersion)]" />
     <PackageReference Condition="'$(SmokeFramework)' == 'NUnit'" Include="NUnit3TestAdapter" Version="6.4.0" />
     <PackageReference Condition="'$(SmokeFramework)' == 'MSTest'" Include="MSTest.TestAdapter" Version="4.5.3" />
     <PackageReference Condition="'$(SmokeFramework)' == 'Xunit'" Include="xunit.v3" Version="4.0.4" />

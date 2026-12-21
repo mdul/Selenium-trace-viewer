@@ -22,8 +22,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         selenium: ['4.44.0', '4.55.0']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - name: Build
@@ -33,7 +33,7 @@ jobs:
           # Verbose chromedriver logs (DevTools traffic included), uploaded when a test fails.
           STV_DRIVER_LOG_DIR: ${{ runner.temp }}/driver-logs
         run: dotnet test tests/SeleniumTraceViewer.Tests -c Release --no-build -p:SeleniumVersion=${{ matrix.selenium }} --filter "Category!=Live"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: driver-logs-${{ matrix.os }}-${{ matrix.selenium }}
@@ -44,10 +44,10 @@ jobs:
     # Test the installed packages and the netstandard2.0 shared library before upload.
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # MinVer computes the version from tags
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - name: Pack
@@ -64,7 +64,7 @@ jobs:
             $params.ExpectedVersion = $env:GITHUB_REF_NAME -creplace '^v', ''
           }
           ./tests/PackageSmoke/Test-Packages.ps1 @params
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: nupkg
           overwrite: true

@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased preview
+## Unreleased
+
+- Link to the [live demo](https://mdul.github.io/Selenium-trace-viewer/) from the README and the package pages.
+
+## 0.1.0-preview.2 - 2026-12-20
+
+First version on nuget.org: `TraceViewer.Selenium` and its `.NUnit`, `.MSTest` and `.Xunit` adapters.
 
 - Record Selenium 4 tests on .NET Framework 4.8 and .NET 10. Export a ZIP or a self-contained HTML viewer.
 - Use the core package in .NET Standard 2.0 shared automation libraries.

@@ -8,7 +8,9 @@ Add `.WithTracing()` where you create the driver. Install the matching [test fra
 
 *A failing login test against [the-internet.herokuapp.com](https://the-internet.herokuapp.com/login). The selected step's DOM snapshot shows the element it found, and the Errors tab shows why the test failed. In this example the tracer masks the password in page text and the form post. [Check what redaction covers](#secrets) before sharing traces.*
 
-**Try it without building:** download one of these and open it in a browser.
+**[Open the live demo](https://mdul.github.io/Selenium-trace-viewer/)** to explore three Demo Shop traces in your browser.
+
+Or download one of these and open it:
 - [`TheInternetTests.Login_WithWrongUser_FailsOnPurpose.html`](samples/traces/TheInternetTests.Login_WithWrongUser_FailsOnPurpose.html): the trace above. Chrome, `Full` detail (before, during and after every action).
 - [`TheInternetTests.Login_WithValidCredentials_OpensSecureArea.html`](samples/traces/TheInternetTests.Login_WithValidCredentials_OpensSecureArea.html): a passing login on the same site, with the default `Light` detail.
 - [`ShopTests.DeliveryEstimate_FailsOnPurpose.html`](samples/traces/ShopTests.DeliveryEstimate_FailsOnPurpose.html): the offline [Demo Shop sample](#samples-and-tested-configurations) on Chrome: a test that fails while it waits for an element.
@@ -17,7 +19,7 @@ Add `.WithTracing()` where you create the driver. Install the matching [test fra
 
 ## Quick start
 
-Use a C# project targeting .NET 10 or .NET Framework 4.8 and install Chrome. For a test project, choose [one adapter](#test-frameworks). Each includes the core package. For a standalone console application, install the core package from your configured feed.
+Use a C# project targeting .NET 10 or .NET Framework 4.8 and install Chrome. For a test project, choose [one adapter](#test-frameworks). Each includes the core package. For a standalone console application, install the core package:
 
 ```bash
 dotnet add package TraceViewer.Selenium --prerelease

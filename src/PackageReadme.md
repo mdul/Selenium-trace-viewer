@@ -2,6 +2,8 @@
 
 {Description}
 
+[Open the live demo](https://mdul.github.io/Selenium-trace-viewer/) to explore recorded traces in your browser.
+
 ## Install
 
 Use Selenium.WebDriver 4.44 or later in the 4.x series. The core `TraceViewer.Selenium` package supports .NET Standard 2.0 shared libraries, .NET Framework 4.8 and .NET 10. Install adapters in a .NET Framework 4.8 or .NET 10 test project.

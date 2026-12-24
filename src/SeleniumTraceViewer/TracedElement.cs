@@ -55,7 +55,7 @@ public class TracedElement : IWebElement, IWrapsElement
 
     public void SendKeys(string text)
     {
-        var secret = _tracedDriver.Trace.IsRecording && IsSensitive(_tracedDriver.Context);
+        var secret = _tracedDriver.Trace.TracksSecrets && IsSensitive(_tracedDriver.Context);
         if (secret) _tracedDriver.Context.Redactor.AddTypedSecret(text);
         var displayText = secret ? Redactor.Mask : _tracedDriver.Context.Redactor.Scrub(text);
         var shown = secret ? Redactor.Mask : $"\"{Truncate(displayText, 30)}\"";

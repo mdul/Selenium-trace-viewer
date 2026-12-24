@@ -8,7 +8,9 @@ using System.Collections.Concurrent;
 namespace SeleniumTraceViewer;
 
 /// <summary>
-/// The recording behind a <see cref="TracedDriver"/>. Quitting or disposing the driver stops capture.
+/// The recording behind a <see cref="TracedDriver"/>. It normally covers the driver's whole life;
+/// <see cref="Start"/>, <see cref="Stop"/> and <see cref="Record"/> limit it to a piece of the code.
+/// Quitting or disposing the driver stops capture.
 /// A framework hook can finalize retention later when the test result is known.
 /// </summary>
 public sealed class TraceSession
@@ -20,47 +22,74 @@ public sealed class TraceSession
     private readonly IWebDriver _driver;
     private readonly Redactor _redactor;
     private readonly List<StoredTrace> _saved = new();
-    private bool _stopped;
-    private bool _awaitingResult;
+    private volatile bool _recording;
+    private bool _closed; // the driver was quit: nothing can be recorded any more
 
-    // The test that created the driver, and the test the current recording belongs to. They
-    // differ for a driver shared by several tests: each test then gets its own trace.
+    // The test that created the driver. A driver shared by several tests gets one trace per test.
     private readonly TestIdentity? _owner;
-    private TestIdentity? _segmentTest;
 
-    // The current recording ("segment"): one per test for shared drivers, otherwise one.
-    private string? _workDir;
-    private TestOutcome _outcome;
-    private string? _errorMessage;
-    private string? _stackTrace;
-    private Func<TestResultInfo?>? _laterResult; // the segment's test has ended; its result may come later
-    private bool _segmentEnded;
+    // What's being recorded, or was recorded last.
+    private Recording _current;
+
+    // Stopped recordings that wait for their test's result. Replaced, never changed: other
+    // tests' threads look at it without the lock.
+    private volatile Recording[] _pending = [];
+
+    private StoredTrace? _lastStop;
+    private bool _startSnapshotDue;
+
+    /// <summary>One trace in the making: a whole test, or a piece of one.</summary>
+    private sealed class Recording(TraceContext context, TestIdentity? test)
+    {
+        public TraceContext Context { get; } = context;
+        public TestIdentity? Test { get; set; } = test;
+        public string? WorkDir { get; init; }
+        public string? Name { get; init; }
+
+        /// <summary>Begun by <see cref="Start"/>, so it ends with its test and isn't continued in the next.</summary>
+        public bool Manual { get; init; }
+
+        public TestOutcome Outcome { get; set; }
+        public string? ErrorMessage { get; set; }
+        public string? StackTrace { get; set; }
+        public Func<TestResultInfo?>? LaterResult { get; set; } // the test has ended; its result may come later
+        public bool TestEnded { get; set; }
+
+        public bool BelongsTo(TestIdentity other) => Test is { } t && t.Id == other.Id && t.Framework == other.Framework;
+    }
 
     internal TraceOptions Options { get; }
     internal DomSnapshotCollector Dom { get; } = new();
     internal ConsoleCollector Console { get; } = new();
-    internal NetworkCollector Network { get; } = new();
+    internal NetworkCollector Network { get; private set; } = new();
     internal ScreenshotTaker Screenshots { get; } = new();
     internal SourcePaths SourcePaths { get; }
 
     /// <summary>
-    /// What's being recorded. For a driver shared by several tests (with a test-framework
-    /// package), this is the current test's part.
+    /// What's being recorded, or was recorded last. For a driver shared by several tests (with a
+    /// test-framework package), this is the current test's part.
     /// </summary>
-    public TraceContext Context { get; private set; }
+    public TraceContext Context => _current.Context;
 
     public TraceMode Mode => Options.Mode;
     public TraceDetail Detail => Options.Detail;
 
     /// <summary>True while the session is capturing browser actions.</summary>
-    public bool IsRecording => Options.Mode != TraceMode.Off && !_stopped;
+    public bool IsRecording => _recording;
+
+    /// <summary>
+    /// Whether typed secrets are noted. Also between recordings: a password typed there can still
+    /// show up in the next one.
+    /// </summary>
+    internal bool TracksSecrets => Options.Mode != TraceMode.Off && !_closed;
 
     /// <summary>Where the most recent trace was saved. Null if none was saved.</summary>
     public StoredTrace? Result { get; private set; }
 
     /// <summary>
-    /// Every trace saved by this driver. One, unless the driver is shared by several tests and
-    /// a test-framework package splits its recording into one trace per test.
+    /// Every trace saved by this driver. One, unless pieces are recorded with <see cref="Start"/>,
+    /// or the driver is shared by several tests and a test-framework package splits its
+    /// recording into one trace per test.
     /// </summary>
     public IReadOnlyList<StoredTrace> SavedTraces { get { lock (_saved) return _saved.ToArray(); } }
 
@@ -74,39 +103,138 @@ public sealed class TraceSession
         SourcePaths = new SourcePaths(options.SourceRoot, options.KeepFullSourcePaths);
         _redactor = options.Mode == TraceMode.Off ? Redactor.None : new Redactor(options);
         _owner = TestFrameworks.CurrentTest;
-        _segmentTest = _owner;
+        // Until something is recorded: an empty context, without a folder on disk.
+        _current = new Recording(new TraceContext(NewRun(_owner), Path.Combine(Path.GetTempPath(), "selenium-trace-viewer", "off"),
+            createDirectory: false) { Redactor = _redactor }, _owner);
+        if (options.Mode == TraceMode.Off) return;
 
-        if (options.Mode == TraceMode.Off)
-        {
-            Context = new TraceContext(NewRun(), Path.Combine(Path.GetTempPath(), "selenium-trace-viewer", "off"), createDirectory: false);
-            return;
-        }
-
-        Context = NewContext(previous: null);
-        using (Context.BeginInternal())
-        {
-            CommandLogExecutor.TryAttach(driver, Context);
-            if (options.CaptureNetwork) Network.Start(driver);
-            if (options.CaptureConsole) Console.InstallOnNewDocuments(driver);
-        }
-
-        Active[this] = 0;
-        TestFrameworks.Register(this);
+        if (options.AutoStart) Begin(_owner, name: null, manual: false);
         if (Interlocked.Exchange(ref _exitHookInstalled, 1) == 0)
             AppDomain.CurrentDomain.ProcessExit += (_, _) => StopAll();
     }
 
-    private TraceRun NewRun()
+    // ── Start and stop ────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Starts recording, to trace only a piece of the code: set <see cref="TraceOptions.AutoStart"/>
+    /// to false, call this where the piece begins and <see cref="Stop"/> where it ends. Can be
+    /// repeated; every piece is its own trace. <see cref="TraceOptions.Mode"/> still decides
+    /// whether the trace is kept. Does nothing when the mode is <see cref="TraceMode.Off"/>.
+    /// </summary>
+    /// <param name="name">Names the piece. Shown in the viewer and added to the file name.</param>
+    /// <exception cref="InvalidOperationException">Already recording, or the driver was quit.</exception>
+    public void Start(string? name = null)
+    {
+        if (Options.Mode == TraceMode.Off) return;
+        lock (_gate)
+        {
+            if (_closed) throw new InvalidOperationException("The driver was quit or disposed: there is nothing left to record.");
+            if (_recording) BeforeAction(); // ends a recording that an earlier test left running
+            if (_recording)
+                throw new InvalidOperationException("The driver is already recording. Create it with WithTracing(o => o.AutoStart = false) " +
+                    "to record only what's between Start() and Stop(), or call Stop() first.");
+            Begin(TestFrameworks.CurrentTest, name, manual: true);
+        }
+    }
+
+    /// <summary>
+    /// Records until the returned object is disposed: <c>using (driver.Trace.Record("checkout")) { ... }</c>.
+    /// The same as <see cref="Start"/> and <see cref="Stop"/>, also when the piece throws.
+    /// </summary>
+    public IDisposable Record(string? name = null)
+    {
+        Start(name);
+        return new Piece(this, _current);
+    }
+
+    private sealed class Piece(TraceSession session, Recording recording) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (session._gate)
+                if (session._current == recording) session.Stop(); // not one that was started since
+        }
+    }
+
+    private void Begin(TestIdentity? test, string? name, bool manual)
+    {
+        _current = NewRecording(previous: null, test, name, manual);
+        _lastStop = null;
+        Network = new NetworkCollector();
+        using (Context.BeginInternal())
+        {
+            CommandLogExecutor.TryAttach(_driver, Context);
+            if (Options.CaptureNetwork) Network.Start(_driver);
+            if (Options.CaptureConsole) Console.InstallOnNewDocuments(_driver);
+            if (manual)
+            {
+                // What the browser logged before the piece isn't part of it.
+                if (Options.CaptureConsole) Console.Discard(_driver);
+                if (Options.CaptureNetwork) Network.Discard(_driver);
+            }
+        }
+        _recording = true;
+        _startSnapshotDue = manual;
+        SwitchPage();
+        UpdateRegistration();
+    }
+
+    /// <summary>
+    /// True once per piece, for its first action: the page is already open then, and the viewer
+    /// needs to show it as it was.
+    /// </summary>
+    internal bool TakeStartSnapshot()
+    {
+        var due = _startSnapshotDue;
+        _startSnapshotDue = false;
+        return due;
+    }
+
+    /// <summary>Makes the driver's current window the page that actions are recorded on.</summary>
+    internal void SwitchPage()
+    {
+        if (!_recording) return;
+        string handle;
+        using (Context.BeginInternal())
+        {
+            try { handle = _driver.CurrentWindowHandle; }
+            catch { handle = "unknown"; }
+        }
+        var page = Context.Pages.FirstOrDefault(p => p.WindowHandle == handle && p.ClosedAt == null);
+        if (page == null)
+        {
+            page = new TracePage { PageId = Context.Ids.NextPageId(), WindowHandle = handle, CreatedAt = Clock.MonotonicMs() };
+            Context.AddPage(page);
+        }
+        Context.CurrentPageId = page.PageId;
+    }
+
+    /// <summary>Test results and the process exit only matter while there's something to save.</summary>
+    private void UpdateRegistration()
+    {
+        if (_recording || _pending.Length > 0)
+        {
+            Active[this] = 0;
+            TestFrameworks.Register(this);
+        }
+        else
+        {
+            Active.TryRemove(this, out _);
+            TestFrameworks.Unregister(this);
+        }
+    }
+
+    private TraceRun NewRun(TestIdentity? test, string? name = null)
     {
         // An explicit name applies to the driver's own test; a shared driver's later traces
         // are named after the tests they belong to.
-        var test = _segmentTest;
         var useOptions = test == null || test.Id == _owner?.Id;
         return new TraceRun
         {
             RunId = IdGenerator.NewRunId(),
             TestName = (useOptions ? Options.TestName : null) ?? test?.Name ?? "",
             SuiteName = (useOptions ? Options.ClassName : null) ?? test?.ClassName ?? "",
+            RecordingName = name ?? "",
             FrameworkName = Options.FrameworkName ?? test?.Framework ?? TestFrameworks.Adapter?.FrameworkName ?? "",
             StartedAtUtc = Clock.UtcNow(),
             MachineName = Options.IncludeMachineName ? Environment.MachineName : "",
@@ -117,12 +245,12 @@ public sealed class TraceSession
         };
     }
 
-    private TraceContext NewContext(TraceContext? previous)
+    private Recording NewRecording(TraceContext? previous, TestIdentity? test, string? name = null, bool manual = false)
     {
-        var run = NewRun();
-        _workDir = Path.Combine(Path.GetTempPath(), "selenium-trace-viewer", run.RunId.Replace("run-", ""));
+        var run = NewRun(test, name);
+        var workDir = Path.Combine(Path.GetTempPath(), "selenium-trace-viewer", run.RunId.Replace("run-", ""));
         // Ids continue across a shared driver's traces, so pages (windows) keep their ids.
-        var context = new TraceContext(run, Path.Combine(_workDir, "resources"), ids: previous?.Ids) { Redactor = _redactor };
+        var context = new TraceContext(run, Path.Combine(workDir, "resources"), ids: previous?.Ids) { Redactor = _redactor };
         if (previous == null)
         {
             PopulateBrowserInfo(_driver, run);
@@ -134,12 +262,7 @@ public sealed class TraceSession
             context.CurrentPageId = previous.CurrentPageId;
             foreach (var page in previous.Pages) context.AddPage(page);
         }
-        _outcome = TestOutcome.Unknown;
-        _errorMessage = null;
-        _stackTrace = null;
-        _laterResult = null;
-        _segmentEnded = false;
-        return context;
+        return new Recording(context, test) { WorkDir = workDir, Name = name, Manual = manual };
     }
 
     /// <summary>
@@ -148,10 +271,13 @@ public sealed class TraceSession
     /// packages report it for you.
     /// </summary>
     public void SetTestResult(TestOutcome outcome, string? message = null, string? stackTrace = null)
+        => SetResult(_current, new TestResultInfo(outcome, message, stackTrace));
+
+    private void SetResult(Recording recording, TestResultInfo result)
     {
-        _outcome = outcome;
-        _errorMessage = message;
-        _stackTrace = SourcePaths.CleanStackTrace(stackTrace);
+        recording.Outcome = result.Outcome;
+        recording.ErrorMessage = result.Message;
+        recording.StackTrace = SourcePaths.CleanStackTrace(result.StackTrace);
     }
 
     /// <summary>Names the trace, when the name isn't known at <c>WithTracing</c> time.</summary>
@@ -169,22 +295,22 @@ public sealed class TraceSession
     {
         if (TestFrameworks.Adapter == null) return;
         var current = TestFrameworks.CurrentTest;
-        if (_segmentEnded && current?.Id != _segmentTest?.Id)
+        if (_current.TestEnded && current?.Id != _current.Test?.Id)
         {
             // The previous test ended without a result at the time: save its part now.
             Rotate(current);
             return;
         }
-        if (current == null || current.Id == _segmentTest?.Id) return;
+        if (current == null || current.Id == _current.Test?.Id) return;
 
-        if (_segmentTest != null && Context.Actions.Count > 0)
+        if (_current.Test != null && (Context.Actions.Count > 0 || _current.Manual))
         {
             // The previous test didn't report its end (no hook): save its part as it is.
             Rotate(current);
             return;
         }
         // Actions from before any test (e.g. a fixture's setup) become part of this test's trace.
-        _segmentTest = current;
+        _current.Test = current;
         Context.Run.TestName = current.Name;
         Context.Run.SuiteName = current.ClassName ?? "";
         if (string.IsNullOrEmpty(Context.Run.FrameworkName)) Context.Run.FrameworkName = current.Framework;
@@ -193,18 +319,24 @@ public sealed class TraceSession
     /// <summary>A test has finished (see <c>TestFrameworks.TestFinished</c>).</summary>
     internal void OnTestFinished(TestIdentity test, Func<TestResultInfo?> result)
     {
-        if (_segmentTest is not { } current || current.Id != test.Id || current.Framework != test.Framework) return;
+        if (!_current.BelongsTo(test) && !_pending.Any(p => p.BelongsTo(test))) return;
         lock (_gate)
         {
-            if (_segmentTest != current) return;
-            if (_awaitingResult)
+            foreach (var waiting in _pending.Where(p => p.BelongsTo(test)).ToList())
             {
-                if (SafeResult(result) is { } final) SetTestResult(final.Outcome, final.Message, final.StackTrace);
-                FinishStopped();
-                return;
+                if (SafeResult(result) is { } final) SetResult(waiting, final);
+                FinishPending(waiting);
             }
-            if (IsRecording) FinishOpen(test, result);
+            if (_recording && _current.BelongsTo(test)) FinishOpen(test, result);
+            UpdateRegistration();
         }
+    }
+
+    private void FinishPending(Recording waiting)
+    {
+        _pending = _pending.Where(p => p != waiting).ToArray();
+        var saved = Save(waiting);
+        if (waiting == _current) _lastStop = saved;
     }
 
     private void FinishOpen(TestIdentity test, Func<TestResultInfo?> result)
@@ -215,12 +347,12 @@ public sealed class TraceSession
             // The result comes later (xUnit's hook runs before the test class is disposed, which
             // is where a test's own driver is usually quit). Saved at Quit, or when another test
             // uses this driver.
-            _laterResult = result;
-            if (_owner?.Id != test.Id) _segmentEnded = true;
+            _current.LaterResult = result;
+            if (_owner?.Id != test.Id) _current.TestEnded = true;
             return;
         }
-        if (_outcome == TestOutcome.Unknown || known.Outcome == TestOutcome.Failed)
-            SetTestResult(known.Outcome, known.Message, known.StackTrace);
+        if (_current.Outcome == TestOutcome.Unknown || known.Outcome == TestOutcome.Failed)
+            SetResult(_current, known);
 
         // A known result means the hook ran after the test's teardown (NUnit, MSTest). A driver
         // still open now is kept for later tests, even if this test created it: save this
@@ -234,106 +366,122 @@ public sealed class TraceSession
         catch { return null; }
     }
 
-    /// <summary>Saves the current test's part of a shared driver's recording and starts the next.</summary>
+    /// <summary>
+    /// Saves the current test's part of a shared driver's recording and starts the next. A piece
+    /// that was started by hand and not stopped only ends: the next test starts its own.
+    /// </summary>
     private void Rotate(TestIdentity? next)
     {
         lock (_gate)
         {
-            if (_stopped) return;
+            if (!_recording) return;
             DrainBrowserLogs();
-            SaveSegment();
-            var previous = Context;
-            _segmentTest = next;
-            Context = NewContext(previous);
+            var finished = _current;
+            if (finished.Manual)
+            {
+                _recording = false;
+                Detach();
+                _lastStop = Save(finished);
+                UpdateRegistration();
+                return;
+            }
+            Save(finished);
+            _current = NewRecording(finished.Context, next);
             using (Context.BeginInternal())
                 CommandLogExecutor.TryAttach(_driver, Context);
         }
     }
 
     /// <summary>
-    /// Stops recording and saves the trace if the mode says it should be kept. Called by
-    /// <see cref="TracedDriver.Quit"/> and <see cref="TracedDriver.Dispose"/>. With a framework hook,
-    /// retention can wait for the test outcome. Call again after completion to retrieve the result.
+    /// Stops recording and saves the trace if the mode says it should be kept. The browser stays
+    /// open and the driver keeps working; <see cref="Start"/> begins another trace.
+    /// <see cref="TracedDriver.Quit"/> and <see cref="TracedDriver.Dispose"/> stop on their own. With a
+    /// framework hook, retention can wait for the test outcome. Call again after completion to retrieve the result.
     /// Save failures are reported in <see cref="SaveError"/>.
     /// </summary>
     /// <returns>The saved trace, or null if discarded or awaiting a framework result.</returns>
-    public StoredTrace? Stop() => StopCapture(exiting: false);
+    public StoredTrace? Stop() => StopCapture(closing: false);
 
-    private StoredTrace? StopCapture(bool exiting)
+    /// <summary>Stops for good, before the browser goes away.</summary>
+    internal void Close() => StopCapture(closing: true);
+
+    private StoredTrace? StopCapture(bool closing, bool exiting = false)
     {
         lock (_gate)
         {
-            if (exiting && _awaitingResult) return FinishStopped();
-            if (_stopped) return _lastStop;
-            _stopped = true;
-            if (Options.Mode == TraceMode.Off) return null;
-
-            DrainBrowserLogs();
-            Network.Stop();
-            CommandLogExecutor.TryDetach(_driver);
-            // A using declaration unwinds before the runner catches an assertion or exception.
-            // Only defer when a hook has actually promised to deliver the final result.
-            if (!exiting && Mode == TraceMode.RetainOnFailure && _outcome == TestOutcome.Unknown
-                && _segmentTest != null && TestFrameworks.AwaitingResult(_segmentTest)
-                && TestFrameworks.CurrentResult == null)
+            _closed |= closing;
+            if (_recording)
             {
-                _awaitingResult = true;
-                return null;
+                _recording = false;
+                DrainBrowserLogs();
+                Detach();
+                Context.Run.EndedAtUtc = Clock.UtcNow();
+                // A using declaration unwinds before the runner catches an assertion or exception.
+                // Only defer when a hook has actually promised to deliver the final result.
+                if (!exiting && Mode == TraceMode.RetainOnFailure && _current.Outcome == TestOutcome.Unknown
+                    && _current.Test != null && TestFrameworks.AwaitingResult(_current.Test)
+                    && TestFrameworks.CurrentResult == null)
+                    _pending = [.. _pending, _current];
+                else
+                    _lastStop = Save(_current);
             }
-            return FinishStopped();
+            if (exiting)
+                foreach (var waiting in _pending) FinishPending(waiting);
+            UpdateRegistration();
+            return _lastStop;
         }
     }
 
-    private StoredTrace? FinishStopped()
+    /// <summary>Leaves the browser and the driver as they were, so nothing is recorded or slowed down.</summary>
+    private void Detach()
     {
-        _awaitingResult = false;
-        Active.TryRemove(this, out _);
-        TestFrameworks.Unregister(this);
-        return _lastStop = SaveSegment();
+        Network.Stop();
+        CommandLogExecutor.TryDetach(_driver);
+        if (!_closed) Console.RemoveFromNewDocuments(_driver);
     }
 
-    private StoredTrace? _lastStop;
-
-    /// <summary>Writes the current recording and hands it to the storage, if it's kept.</summary>
-    private StoredTrace? SaveSegment()
+    /// <summary>Writes a recording and hands it to the storage, if it's kept.</summary>
+    private StoredTrace? Save(Recording recording)
     {
         // Quit during the test's teardown: the framework knows by now how the test went.
-        if (_outcome == TestOutcome.Unknown && _segmentTest != null
-            && TestFrameworks.CurrentTest?.Id == _segmentTest.Id && TestFrameworks.CurrentResult is { } current)
-            SetTestResult(current.Outcome, current.Message, current.StackTrace);
-        if (_outcome == TestOutcome.Unknown && _laterResult != null && SafeResult(_laterResult) is { } later)
-            SetTestResult(later.Outcome, later.Message, later.StackTrace);
+        if (recording.Outcome == TestOutcome.Unknown && recording.Test != null
+            && TestFrameworks.CurrentTest?.Id == recording.Test.Id && TestFrameworks.CurrentResult is { } current)
+            SetResult(recording, current);
+        if (recording.Outcome == TestOutcome.Unknown && recording.LaterResult != null && SafeResult(recording.LaterResult) is { } later)
+            SetResult(recording, later);
 
-        var info = BuildInfo();
-        var run = Context.Run;
+        var context = recording.Context;
+        var info = BuildInfo(recording);
+        var run = context.Run;
         run.TestName = info.TestName;
         run.SuiteName = info.ClassName;
-        run.TestOutcome = _outcome;
-        run.TestErrorMessage = _errorMessage;
-        run.TestStackTrace = _stackTrace;
-        Context.Finalize(info.Failed ? TraceStatus.Failed
-            : _outcome == TestOutcome.Skipped ? TraceStatus.Skipped : TraceStatus.Passed);
+        run.RecordingName = info.RecordingName;
+        run.TestOutcome = recording.Outcome;
+        run.TestErrorMessage = recording.ErrorMessage;
+        run.TestStackTrace = recording.StackTrace;
+        context.Finalize(info.Failed ? TraceStatus.Failed
+            : recording.Outcome == TestOutcome.Skipped ? TraceStatus.Skipped : TraceStatus.Passed);
 
         // A shared driver's recording after its last test (or between tests) with nothing in it isn't worth a file.
         // So is a skipped test that never used the browser.
-        var empty = Context.Actions.Count == 0 && (SavedTraces.Count > 0 || _outcome == TestOutcome.Skipped);
+        var empty = !recording.Manual && context.Actions.Count == 0 && (SavedTraces.Count > 0 || recording.Outcome == TestOutcome.Skipped);
         var keep = !empty && (Options.Mode == TraceMode.On || info.Failed);
         string? zipPath = null;
         var failed = false;
         try
         {
             if (!keep) return null;
-            zipPath = Path.Combine(_workDir!, "trace.zip");
-            var htmlPath = Options.ExportHtml ? Path.Combine(_workDir!, "trace.html") : null;
+            zipPath = Path.Combine(recording.WorkDir!, "trace.zip");
+            var htmlPath = Options.ExportHtml ? Path.Combine(recording.WorkDir!, "trace.html") : null;
 
-            var traceJsonPath = Path.Combine(_workDir!, "trace.json");
+            var traceJsonPath = Path.Combine(recording.WorkDir!, "trace.json");
             using (var writer = new StreamWriter(traceJsonPath, append: false, new System.Text.UTF8Encoding(false)))
-                TraceDocument.WriteTraceJson(Context, writer);
-            var metadataJson = TraceDocument.BuildMetadataJson(Context);
-            _redactor.ScrubResources(Context.Resources.ResourceDir);
-            TraceArchive.Write(zipPath, traceJsonPath, metadataJson, Context.Resources.ResourceDir);
+                TraceDocument.WriteTraceJson(context, writer);
+            var metadataJson = TraceDocument.BuildMetadataJson(context);
+            _redactor.ScrubResources(context.Resources.ResourceDir);
+            TraceArchive.Write(zipPath, traceJsonPath, metadataJson, context.Resources.ResourceDir);
             if (htmlPath != null)
-                HtmlViewerGenerator.Write(htmlPath, traceJsonPath, Context.Resources.ResourceDir);
+                HtmlViewerGenerator.Write(htmlPath, traceJsonPath, context.Resources.ResourceDir);
 
             var artifact = new TraceArtifact(info, ArtifactName(info), zipPath, htmlPath);
             // Off the caller's synchronization context: Quit() is synchronous.
@@ -343,7 +491,7 @@ public sealed class TraceSession
             lock (_saved) _saved.Add(stored);
             if (Options.PrintLocation)
                 System.Console.WriteLine($"Selenium trace: {stored}");
-            TestFrameworks.Attach(stored, _segmentTest);
+            TestFrameworks.Attach(stored, recording.Test);
             return stored;
         }
         catch (Exception ex)
@@ -356,7 +504,7 @@ public sealed class TraceSession
         }
         finally
         {
-            if (!failed) TryDelete(_workDir); // on failure the work folder keeps the trace
+            if (!failed) TryDelete(recording.WorkDir); // on failure the work folder keeps the trace
         }
     }
 
@@ -377,10 +525,10 @@ public sealed class TraceSession
         catch { /* the browser may already be gone */ }
     }
 
-    private TraceInfo BuildInfo()
+    private TraceInfo BuildInfo(Recording recording)
     {
-        var run = Context.Run;
-        var first = Context.Actions.FirstOrDefault(a => a.SourceMember != null);
+        var run = recording.Context.Run;
+        var first = recording.Context.Actions.FirstOrDefault(a => a.SourceMember != null);
         var testName = !string.IsNullOrEmpty(run.TestName) ? run.TestName : first?.SourceMember ?? "trace";
         var className = !string.IsNullOrEmpty(run.SuiteName) ? run.SuiteName : first?.SourceType ?? "";
 
@@ -388,11 +536,12 @@ public sealed class TraceSession
         {
             TestName = _redactor.Scrub(testName),
             ClassName = _redactor.Scrub(className),
-            Outcome = _outcome,
-            Failed = _outcome switch
+            RecordingName = _redactor.Scrub(recording.Name ?? ""),
+            Outcome = recording.Outcome,
+            Failed = recording.Outcome switch
             {
                 TestOutcome.Failed => true,
-                TestOutcome.Unknown => HasUnrecoveredFailure(Context.Actions),
+                TestOutcome.Unknown => HasUnrecoveredFailure(recording.Context.Actions),
                 _ => false,
             },
             StartedAt = run.StartedAtUtc,
@@ -429,12 +578,13 @@ public sealed class TraceSession
         var cls = info.ClassName;
         var dot = cls.LastIndexOf('.');
         if (dot >= 0) cls = cls[(dot + 1)..];
-        return PathTemplate.SafeName(string.IsNullOrEmpty(cls) ? info.TestName : $"{cls}.{info.TestName}");
+        var name = string.IsNullOrEmpty(cls) ? info.TestName : $"{cls}.{info.TestName}";
+        return PathTemplate.SafeName(info.RecordingName.Length == 0 ? name : $"{name}.{info.RecordingName}");
     }
 
     private static void StopAll()
     {
-        foreach (var session in Active.Keys) session.StopCapture(exiting: true);
+        foreach (var session in Active.Keys) session.StopCapture(closing: true, exiting: true);
     }
 
     private static void PopulateBrowserInfo(IWebDriver driver, TraceRun run)

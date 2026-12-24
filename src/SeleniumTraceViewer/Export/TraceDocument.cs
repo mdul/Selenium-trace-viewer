@@ -89,6 +89,7 @@ internal static class TraceDocument
                 a.SourceFile, a.SourceLine, a.SourceMember, a.SourceType,
                 a.BeforeSnapshotId, a.InputSnapshotId, a.AfterSnapshotId,
                 a.BeforeScreenshotId, a.InputScreenshotId, a.AfterScreenshotId,
+                a.BeforeDialog, a.AfterDialog,
                 a.ClickPoint, a.ElementRect, a.Params,
             }),
             snapshots = ctx.Snapshots.Select(s => new

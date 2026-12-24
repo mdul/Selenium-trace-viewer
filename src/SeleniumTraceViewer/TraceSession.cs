@@ -36,7 +36,6 @@ public sealed class TraceSession
     private volatile Recording[] _pending = [];
 
     private StoredTrace? _lastStop;
-    private bool _startSnapshotDue;
 
     /// <summary>One trace in the making: a whole test, or a piece of one.</summary>
     private sealed class Recording(TraceContext context, TestIdentity? test)
@@ -62,7 +61,6 @@ public sealed class TraceSession
     internal DomSnapshotCollector Dom { get; } = new();
     internal ConsoleCollector Console { get; } = new();
     internal NetworkCollector Network { get; private set; } = new();
-    internal ScreenshotTaker Screenshots { get; } = new();
     internal SourcePaths SourcePaths { get; }
 
     /// <summary>
@@ -164,30 +162,40 @@ public sealed class TraceSession
         using (Context.BeginInternal())
         {
             CommandLogExecutor.TryAttach(_driver, Context);
-            if (Options.CaptureNetwork) Network.Start(_driver);
-            if (Options.CaptureConsole) Console.InstallOnNewDocuments(_driver);
+            Network.Start(_driver, Options.CaptureNetwork);
+            var dialogOpen = Options.CaptureConsole && manual && DialogOpen();
+            Console.IgnoreBefore = dialogOpen ? Clock.WallTimeMs() : 0;
+            if (Options.CaptureConsole && !dialogOpen) Console.InstallOnNewDocuments(_driver);
             if (manual)
             {
                 // What the browser logged before the piece isn't part of it.
-                if (Options.CaptureConsole) Console.Discard(_driver);
+                if (Options.CaptureConsole && !dialogOpen) Console.Discard(_driver);
                 if (Options.CaptureNetwork) Network.Discard(_driver);
             }
         }
         _recording = true;
-        _startSnapshotDue = manual;
+        StartSnapshotDue = manual;
         SwitchPage();
         UpdateRegistration();
     }
 
     /// <summary>
-    /// True once per piece, for its first action: the page is already open then, and the viewer
-    /// needs to show it as it was.
+    /// True until a piece's first "before" snapshot is taken: the page is already open then, and
+    /// the viewer needs to show it as it was.
     /// </summary>
-    internal bool TakeStartSnapshot()
+    internal bool StartSnapshotDue { get; set; }
+
+    /// <summary>
+    /// Whether a JavaScript dialog is open. Ask before sending the browser anything that the test
+    /// didn't: most commands close the dialog (see <see cref="Dialogs"/>).
+    /// </summary>
+    internal bool DialogOpen() => OpenDialogText() != null;
+
+    /// <summary>The open dialog's text, "" if it has none, or null when no dialog is open.</summary>
+    internal string? OpenDialogText()
     {
-        var due = _startSnapshotDue;
-        _startSnapshotDue = false;
-        return due;
+        using var _ = Context.BeginInternal();
+        return Network.Tabs.OpenDialogText(_driver, Context.CurrentWindow);
     }
 
     /// <summary>Makes the driver's current window the page that actions are recorded on.</summary>
@@ -207,6 +215,7 @@ public sealed class TraceSession
             Context.AddPage(page);
         }
         Context.CurrentPageId = page.PageId;
+        Context.CurrentWindow = handle;
     }
 
     /// <summary>Test results and the process exit only matter while there's something to save.</summary>
@@ -260,6 +269,7 @@ public sealed class TraceSession
             run.BrowserName = previous.Run.BrowserName;
             run.BrowserVersion = previous.Run.BrowserVersion;
             context.CurrentPageId = previous.CurrentPageId;
+            context.CurrentWindow = previous.CurrentWindow;
             foreach (var page in previous.Pages) context.AddPage(page);
         }
         return new Recording(context, test) { WorkDir = workDir, Name = name, Manual = manual };
@@ -437,7 +447,8 @@ public sealed class TraceSession
     {
         Network.Stop();
         CommandLogExecutor.TryDetach(_driver);
-        if (!_closed) Console.RemoveFromNewDocuments(_driver);
+        // With a dialog open the hook stays, and a later recording uses it.
+        if (!_closed && Console.HooksNewDocuments && !DialogOpen()) Console.RemoveFromNewDocuments(_driver);
     }
 
     /// <summary>Writes a recording and hands it to the storage, if it's kept.</summary>
@@ -515,10 +526,11 @@ public sealed class TraceSession
             using var _ = Context.BeginInternal();
             var lastActionId = Context.Actions.LastOrDefault()?.ActionId;
             var pageId = Context.CurrentPageId;
-            if (Options.CaptureConsole) Console.Flush(_driver, pageId, lastActionId, Context);
+            var dialogOpen = DialogOpen(); // e.g. Stop() between a click and the alert it opens
+            if (Options.CaptureConsole && !dialogOpen) Console.Flush(_driver, pageId, lastActionId, Context);
             if (Options.CaptureNetwork)
             {
-                Network.Flush(_driver, pageId, lastActionId, Context);
+                if (!dialogOpen || !Network.UsesDriver) Network.Flush(_driver, pageId, lastActionId, Context);
                 Network.FlushPending(Context, lastActionId);
             }
         }

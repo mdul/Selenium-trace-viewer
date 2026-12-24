@@ -193,6 +193,18 @@ The package hooks in by adding one small source file to the test project: an NUn
 
 Base classes are optional. They create and quit the driver for you: `NUnitTraceTestBase`, `MSTestTraceTestBase` and `XUnitTraceFixture`. Other frameworks can implement `SeleniumTraceViewer.Frameworks.ITestFrameworkAdapter` and call `TestFrameworks.Use(...)`.
 
+### Alerts, confirms and prompts
+
+Dialogs stay open until your test answers them. The browser can't be captured while one is open, so that step has no snapshot of its own. The viewer shows the last captured page with the dialog's text on top. Accepting, dismissing and typing are steps too. Text typed into a prompt is masked, because nothing tells whether it's a secret.
+
+One gap remains: a dialog that opens by itself, for example after a request, can open in the few milliseconds between the tracer's check and its snapshot. The browser then closes it. To rule that out, tell the browser to leave dialogs alone when you create it:
+
+```csharp
+var options = new ChromeOptions { UnhandledPromptBehavior = UnhandledPromptBehavior.Ignore };
+```
+
+With this setting, a dialog your test forgets also stays open, and every later command fails until it's answered.
+
 ### Performance
 
 Historical measurements on the Demo Shop in Chrome before the .NET 10 and redaction changes (see [docs/performance.md](docs/performance.md)):
@@ -255,7 +267,7 @@ The layout follows Playwright's trace viewer: a timeline across the top, the lis
 - **Locator picker:** click **⌖**, then an element in the snapshot. You get a suggested Selenium locator (`By.Id`, `By.Name`, `By.LinkText` or `By.CssSelector`) and the number of matches.
 - **Screenshot** and **DOM tree** views. The DOM tree can be searched by text, tag, id, class or `data-testid`.
 - **WebDriver log:** every command sent to the driver (`findElement`, `clickElement`, `getElementText`, …) with its parameters, result, duration and errors.
-  - The tracer's own commands (screenshots, DOM capture) are tagged `trace` and hidden by default.
+  - The tracer's own commands (DOM capture, for example) are tagged `trace` and hidden by default.
   - Commands the test sends outside traced actions, such as reading `.Text` or `.Title`, appear in the action list.
 - **Network:** a table of requests per action or for the whole test (name, method, status, type, duration, size). Click a row for the URL, timing breakdown and headers. Response bodies for stylesheets, images and fonts are saved so snapshots render offline.
 - **Console:** messages and errors from the page.

@@ -64,7 +64,7 @@ public class TracedDriver : IWebDriver, IJavaScriptExecutor, ITakesScreenshot, I
         {
             var el = _driver.FindElement(by);
             scope.TargetElement = el;
-            if (_session.IsRecording)
+            if (_session.IsRecording && !_session.DialogOpen())
                 using (_session.Context.BeginInternal()) scope.Action.ElementRect = GetElementRect(el);
             scope.Action.LocatorStrategy = by.Mechanism;
             scope.Action.LocatorValue = by.Criteria;

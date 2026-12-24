@@ -29,6 +29,13 @@ public class TraceAction
     public string? BeforeScreenshotId { get; set; }
     public string? InputScreenshotId { get; set; }
     public string? AfterScreenshotId { get; set; }
+    /// <summary>
+    /// Text of the JavaScript dialog that was open before the action, or null. The page can't be
+    /// captured while a dialog is open.
+    /// </summary>
+    public string? BeforeDialog { get; set; }
+    /// <summary>Text of the JavaScript dialog that was open after the action, or null.</summary>
+    public string? AfterDialog { get; set; }
     public ClickPoint? ClickPoint { get; set; }
     public ElementRect? ElementRect { get; set; }
     public Dictionary<string, object?> Params { get; set; } = new();

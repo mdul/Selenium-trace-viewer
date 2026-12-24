@@ -37,7 +37,7 @@ public class TracedElement : IWebElement, IWrapsElement
         using var scope = BeginScope($"Click {DisplaySelector()}", "Click",
             new() { ["selector"] = DisplaySelector() });
         ClickPoint? point = null;
-        if (_tracedDriver.Trace.IsRecording)
+        if (_tracedDriver.Trace.IsRecording && !_tracedDriver.Trace.DialogOpen())
         {
             using var _ = _tracedDriver.Context.BeginInternal();
             if (TracedDriver.GetElementRect(_inner) is { } rect)
@@ -75,6 +75,8 @@ public class TracedElement : IWebElement, IWrapsElement
     private bool IsSensitive(TraceContext ctx)
     {
         if (ctx.Redactor.SensitiveSelector == null) return false;
+        // The element can't be looked at now. The browser is about to refuse the typing anyway.
+        if (_tracedDriver.Trace.DialogOpen()) return true;
         using var _ = ctx.BeginInternal();
         return ctx.Redactor.IsSensitive(_tracedDriver.WrappedDriver, _inner);
     }

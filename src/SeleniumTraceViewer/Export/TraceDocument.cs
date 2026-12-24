@@ -62,7 +62,7 @@ internal static class TraceDocument
             schemaVersion = SchemaVersion,
             metadata = new
             {
-                run.RunId, run.TestName, run.SuiteName, run.FrameworkName,
+                run.RunId, run.TestName, run.SuiteName, run.RecordingName, run.FrameworkName,
                 run.SeleniumVersion, run.BrowserName, run.BrowserVersion,
                 run.Platform, run.Os, run.MachineName,
                 startedAtUtc = run.StartedAtUtc,

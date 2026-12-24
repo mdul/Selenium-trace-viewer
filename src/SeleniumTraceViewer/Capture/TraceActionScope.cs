@@ -62,7 +62,7 @@ internal sealed class TraceActionScope : IDisposable
         if (!Enabled) return;
         using var _ = _ctx.BeginInternal();
         if (_session.Options.CaptureConsole) _session.Console.InjectHook(_driver);
-        if (!Full) return;
+        if (!_session.TakeStartSnapshot() && !Full) return;
         _action.BeforeSnapshotId = CaptureSnapshot(SnapshotPhase.Before);
         _action.BeforeScreenshotId = CaptureScreenshot(SnapshotPhase.Before);
     }

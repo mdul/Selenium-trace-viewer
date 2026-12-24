@@ -65,7 +65,7 @@ const $ = id => document.getElementById(id);
 // ── Init ─────────────────────────────────────────────────────────────────────
 function init() {
   const meta = TRACE.metadata || {};
-  const testName = meta.testName || 'Trace';
+  const testName = [meta.testName || 'Trace', meta.recordingName].filter(Boolean).join(' › ');
   document.title = testName;
   $('test-name').textContent = testName;
   $('test-name').title = [meta.suiteName, meta.testName].filter(Boolean).join('.');
@@ -298,7 +298,7 @@ function renderMetadata() {
   const m = TRACE.metadata || {};
   const when = v => { const d = v && new Date(v); return d && !isNaN(d) ? d.toLocaleString() : ''; };
   let html = '<div class="detail-label">Test</div>'
-    + kv('Name', m.testName) + kv('Class', m.suiteName) + kv('Framework', m.frameworkName) + kv('Status', m.status)
+    + kv('Name', m.testName) + kv('Class', m.suiteName) + (m.recordingName ? kv('Recorded piece', m.recordingName) : '') + kv('Framework', m.frameworkName) + kv('Status', m.status)
     + kv('Started', when(m.startedAtUtc)) + kv('Duration', fmtTime(bounds.max - bounds.min));
   if (m.testErrorMessage) html += `<div class="error-block" style="margin-top:8px"><div class="error-msg">${esc(m.testErrorMessage)}</div></div>`;
   html += '<div class="detail-label">Browser</div>'

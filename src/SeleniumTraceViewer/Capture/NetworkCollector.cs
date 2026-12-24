@@ -152,6 +152,14 @@ internal class NetworkCollector
         }
     }
 
+    /// <summary>Drops what the performance log holds from before the recording. The DevTools connection has no history.</summary>
+    public void Discard(IWebDriver driver)
+    {
+        if (_cdp != null) return;
+        try { driver.Manage().Logs.GetLog(PerformanceLogType); }
+        catch { _unavailable = true; }
+    }
+
     /// <summary>Adds requests still in flight at the end of the run.</summary>
     public void FlushPending(TraceContext ctx, string? actionId)
     {

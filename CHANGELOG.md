@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Trace only a piece of the code: `driver.Trace.Start("name")` and `Stop()`, or `using (driver.Trace.Record("name"))`, with `AutoStart = false`. Each piece is its own trace.
+- `driver.Trace.Stop()` no longer ends tracing for good: `Start()` begins another trace on the same driver.
 - Link to the [live demo](https://mdul.github.io/Selenium-trace-viewer/) from the README and the package pages.
 
 ## 0.1.0-preview.2 - 2026-12-20

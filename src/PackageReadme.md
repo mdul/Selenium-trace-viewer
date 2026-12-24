@@ -43,6 +43,8 @@ System.Console.WriteLine(trace.ViewerLocation);
 
 For normal test runs, use `new ChromeDriver().WithTracing()`. The default `RetainOnFailure` saves a ZIP when a Selenium action fails without a successful retry. With an adapter, the test outcome decides, including failed assertions. If you dispose the driver in the test body, the adapter can finish saving after the runner reports the result.
 
+To trace only a piece of the code, set `o.AutoStart = false` and put `driver.Trace.Start("checkout")` and `driver.Trace.Stop()` around it. [More about pieces](https://github.com/mdul/Selenium-trace-viewer#trace-only-a-piece-of-the-code).
+
 To open a ZIP later, use `TraceViewer.ExportHtml("path/to/test.trace.zip")`. Captured resources are embedded in the viewer.
 
 **Treat traces as sensitive.** Screenshots and binary resources can contain private information. Use synthetic data, configure `o.Redact(...)` for known secrets and review artifacts before sharing.

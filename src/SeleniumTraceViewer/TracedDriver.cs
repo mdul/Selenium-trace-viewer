@@ -25,26 +25,9 @@ public class TracedDriver : IWebDriver, IJavaScriptExecutor, ITakesScreenshot, I
     {
         _driver = driver;
         _session = new TraceSession(driver, options);
-        SwitchPage();
     }
 
-    internal void SwitchPage()
-    {
-        if (!_session.IsRecording) return;
-        var handle = TryGetWindowHandle();
-        var page = Context.Pages.FirstOrDefault(p => p.WindowHandle == handle && p.ClosedAt == null);
-        if (page == null)
-        {
-            page = new TracePage
-            {
-                PageId = Context.Ids.NextPageId(),
-                WindowHandle = handle,
-                CreatedAt = Clock.MonotonicMs(),
-            };
-            Context.AddPage(page);
-        }
-        Context.CurrentPageId = page.PageId;
-    }
+    internal void SwitchPage() => _session.SwitchPage();
 
     /// <summary>The recording: outcome, test name, and where it was saved.</summary>
     public TraceSession Trace => _session;
@@ -172,14 +155,14 @@ public class TracedDriver : IWebDriver, IJavaScriptExecutor, ITakesScreenshot, I
     /// <summary>Saves the trace (see <see cref="TraceSession.Stop"/>), then quits the browser.</summary>
     public void Quit()
     {
-        _session.Stop();
+        _session.Close();
         _driver.Quit();
     }
 
     /// <summary>Stops capture, then disposes the wrapped driver.</summary>
     public void Dispose()
     {
-        _session.Stop();
+        _session.Close();
         _driver.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -187,7 +170,7 @@ public class TracedDriver : IWebDriver, IJavaScriptExecutor, ITakesScreenshot, I
     /// <summary>Stops capture, then disposes the wrapped driver.</summary>
     public async ValueTask DisposeAsync()
     {
-        _session.Stop();
+        _session.Close();
         if (_driver is IAsyncDisposable asyncDriver) await asyncDriver.DisposeAsync().ConfigureAwait(false);
         else _driver.Dispose();
         GC.SuppressFinalize(this);
@@ -201,7 +184,7 @@ public class TracedDriver : IWebDriver, IJavaScriptExecutor, ITakesScreenshot, I
             try
             {
                 using var _ = _session.Context.BeginInternal();
-                if (_driver.WindowHandles.Count <= 1) _session.Stop();
+                if (_driver.WindowHandles.Count <= 1) _session.Close();
             }
             catch { }
         }
@@ -284,12 +267,6 @@ public class TracedDriver : IWebDriver, IJavaScriptExecutor, ITakesScreenshot, I
             return new ElementRect { X = loc.X, Y = loc.Y, Width = sz.Width, Height = sz.Height };
         }
         catch { return null; }
-    }
-
-    private string TryGetWindowHandle()
-    {
-        using var _ = _session.Context.BeginInternal();
-        try { return _driver.CurrentWindowHandle; } catch { return "unknown"; }
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";

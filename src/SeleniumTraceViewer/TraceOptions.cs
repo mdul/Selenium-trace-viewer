@@ -46,6 +46,12 @@ public sealed class TraceOptions
     public TraceMode Mode { get; set; } = TraceMode.RetainOnFailure;
     public TraceDetail Detail { get; set; } = TraceDetail.Light;
 
+    /// <summary>
+    /// Record from the moment the driver is traced (default). Set to false to record only what's
+    /// between <see cref="TraceSession.Start"/> and <see cref="TraceSession.Stop"/>.
+    /// </summary>
+    public bool AutoStart { get; set; } = true;
+
     /// <summary>Also write a self-contained <c>.html</c> viewer next to the <c>.trace.zip</c>.</summary>
     public bool ExportHtml { get; set; }
 

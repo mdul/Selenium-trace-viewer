@@ -85,6 +85,6 @@ public class TraceContext
     internal void Finalize(TraceStatus status)
     {
         Run.Status = status;
-        Run.EndedAtUtc = Clock.UtcNow();
+        Run.EndedAtUtc ??= Clock.UtcNow();
     }
 }

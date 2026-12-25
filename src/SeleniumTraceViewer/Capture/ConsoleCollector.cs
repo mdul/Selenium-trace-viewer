@@ -47,6 +47,7 @@ internal class ConsoleCollector
 
     /// <summary>True when the hook runs before page scripts on every new document (Chromium).</summary>
     public bool HooksNewDocuments { get; private set; }
+    private string? _newDocumentScript;
 
     /// <summary>
     /// Installs the hook on the current page if it isn't there yet. Skipped where
@@ -69,12 +70,34 @@ internal class ConsoleCollector
         if (driver is not OpenQA.Selenium.Chromium.ChromiumDriver chromium) return false;
         try
         {
-            chromium.ExecuteCdpCommand("Page.addScriptToEvaluateOnNewDocument",
+            var added = chromium.ExecuteCdpCommand("Page.addScriptToEvaluateOnNewDocument",
                 new Dictionary<string, object?> { ["source"] = HookScript });
+            _newDocumentScript = (added as IDictionary<string, object>)?.TryGetValue("identifier", out var id) == true ? id as string : null;
             HooksNewDocuments = true;
             return true;
         }
         catch { return false; }
+    }
+
+    /// <summary>Undoes <see cref="InstallOnNewDocuments"/> when recording stops and the browser stays open.</summary>
+    public void RemoveFromNewDocuments(IWebDriver driver)
+    {
+        if (!HooksNewDocuments) return;
+        HooksNewDocuments = false;
+        if (_newDocumentScript == null || driver is not OpenQA.Selenium.Chromium.ChromiumDriver chromium) return;
+        try
+        {
+            chromium.ExecuteCdpCommand("Page.removeScriptToEvaluateOnNewDocument",
+                new Dictionary<string, object?> { ["identifier"] = _newDocumentScript });
+        }
+        catch { /* the browser may already be gone */ }
+    }
+
+    /// <summary>Drops what the page logged so far, and hooks it if it isn't yet.</summary>
+    public void Discard(IWebDriver driver)
+    {
+        try { ((IJavaScriptExecutor)driver).ExecuteScript(HookAndReadScript); }
+        catch { }
     }
 
     public List<TraceConsoleMessage> Flush(IWebDriver driver, string pageId,

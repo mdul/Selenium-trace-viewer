@@ -50,6 +50,34 @@ Open the printed HTML file to inspect the click. The ZIP and viewer land in `sel
 
 For normal test runs, `using var driver = new ChromeDriver().WithTracing();` uses the defaults below. Disposal or `Quit()` stops capture. You can set options for all drivers with `SeleniumTrace.Configure(o => ...)` before creating the first driver.
 
+### Trace only a piece of the code
+
+Set `AutoStart = false`, then start and stop the recording around the part you want to see:
+
+```csharp
+using var driver = new ChromeDriver().WithTracing(o =>
+{
+    o.AutoStart = false;          // nothing is recorded until Start()
+    o.Mode = TraceMode.On;        // keep every piece, not only failed ones
+});
+
+SignIn(driver);                   // not in the trace
+
+driver.Trace.Start("checkout");
+Checkout(driver);
+driver.Trace.Stop();              // saves ShopTests.BuysTea.checkout.trace.zip
+
+using (driver.Trace.Record("cancel order"))   // the same, and also stops when the code throws
+    CancelOrder(driver);
+```
+
+- Every piece is its own trace. The name is optional; it's added to the file name and shown in the viewer.
+- The first action of a piece also gets a "before" snapshot, so you see the page the piece started on. Console messages and requests from before the piece are left out.
+- **`Mode` still applies.** With the default `RetainOnFailure`, a piece is kept when its test fails, even if the failure comes after `Stop()`. That takes a [test framework package](#test-frameworks). Without one, only a failed Selenium action inside the piece keeps it. With `Off`, `Start()` and `Stop()` do nothing.
+- A piece that isn't stopped ends with its test, or when the driver is quit.
+- `Start()` throws when the driver is already recording. To leave a part out of a normal recording, call `Stop()` before it and `Start()` after it. That gives two traces.
+- If your variable is an `IWebDriver`, use `((TracedDriver)driver).Trace`.
+
 ### Settings
 
 Set the defaults with `SeleniumTrace.Configure(...)`. Override them for one driver with `.WithTracing(o => ...)`. Environment variables override both, so CI can change behaviour without code changes.
@@ -57,6 +85,7 @@ Set the defaults with `SeleniumTrace.Configure(...)`. Override them for one driv
 | Option | Default | Environment variable |
 |---|---|---|
 | `Mode`: `Off`, `On`, `RetainOnFailure` | `RetainOnFailure` | `SELENIUM_TRACE_MODE` = `off` / `on` / `retain-on-failure` |
+| `AutoStart` (`false`: [record only between `Start()` and `Stop()`](#trace-only-a-piece-of-the-code)) | `true` | |
 | `Detail`: `Light`, `Full` | `Light` | `SELENIUM_TRACE_DETAIL` = `light` / `full` |
 | `SaveTo(path)` | `selenium-traces` | `SELENIUM_TRACE_DIR` |
 | `ExportHtml` | `false` | |

@@ -33,7 +33,9 @@ public sealed class DemoShopServer : IDisposable
 
     private DemoShopServer()
     {
-        BaseUrl = new Uri($"http://localhost:{FreePort()}/");
+        // Not "localhost": on Linux that can listen on IPv6 only, and a browser driver could then get the
+        // same port on IPv4. Browsers would open the driver instead of the shop.
+        BaseUrl = new Uri($"http://127.0.0.1:{FreePort()}/");
         _listener.Prefixes.Add(BaseUrl.ToString());
         _listener.Start();
         _ = Task.Run(AcceptLoop);

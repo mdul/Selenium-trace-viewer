@@ -52,7 +52,7 @@ internal sealed record TraceEntry
         };
     }
 
-    /// <summary>Writes the entry for the page. By hand, as reflection is off in "dotnet run view.cs".</summary>
+    /// <summary>Writes the entry for the page. By hand, as reflection can be off in the calling app.</summary>
     public void WriteTo(Utf8JsonWriter json)
     {
         json.WriteStartObject();

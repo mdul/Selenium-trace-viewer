@@ -90,22 +90,13 @@ $env:SELENIUM_TRACE_DIR    = "D:\traces\{RunId}\{Browser}"
 dotnet test
 ```
 
-**2. Look.** `TraceViewer.Open` shows a whole folder in your browser. You don't need a project for it: with the .NET 10 SDK, save this as `view.cs`,
+**2. Look.** Open the whole folder, from a console app or from a test you start by hand:
 
 ```csharp
-#:package TraceViewer.Selenium@*-*
-using SeleniumTraceViewer;
-
-TraceViewer.Open(args.Length > 0 ? args[0] : ".");
+TraceViewer.Open(@"D:\traces");
 ```
 
-and point it at the folder:
-
-```bash
-dotnet run view.cs D:\traces
-```
-
-Your browser lists the runs, with failed tests first. Filter by status, search by test ID, name or error, and click a test to open its trace. **Refresh** picks up tests that finished since. The page is served on your computer only, until you press Ctrl+C. You can also call `TraceViewer.Open` from a project of your own, on .NET Framework too.
+Your browser lists the runs, with failed tests first. Filter by status, search by test ID, name or error, and click a test to open its trace. **Refresh** picks up tests that finished since. The page is served on your computer only, until you press Ctrl+C or stop the test.
 
 By default only failed tests keep a trace. Every other test leaves one line in a `.tests.jsonl` file in the same folder, so the list also shows what passed. A test that isn't listed didn't use a traced browser, or its process was killed. Set `RecordResults = false` to leave the lines out.
 

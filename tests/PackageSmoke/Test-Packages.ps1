@@ -197,14 +197,13 @@ wait.Until(d => ((IJavaScriptExecutor)d).ExecuteScript(
     }
 }
 
-# The README's view.cs, with the core package from the feed, lists what the consumers above recorded.
-$readme = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../../README.md')
-$view = [regex]::Match($readme, '(?s)```csharp\s+(#:package TraceViewer\.Selenium@.+?)```').Groups[1].Value
-if (!$view) { throw 'No view.cs in the README' }
+# TraceViewer.Open, with the core package from the feed, lists what the consumers above recorded.
 $viewDir = Join-Path $work 'view'
 New-Item -ItemType Directory -Path $viewDir | Out-Null
-# Only the version and the browser differ from the README.
-$view.Replace('@*-*', "@$version").Replace('");', '", openBrowser: false);') | Set-Content -LiteralPath "$viewDir/view.cs"
+@"
+#:package $coreId@$version
+SeleniumTraceViewer.TraceViewer.Open(args[0], openBrowser: false);
+"@ | Set-Content -LiteralPath "$viewDir/view.cs"
 $viewLog = Join-Path $work 'view.log'
 $server = Start-Process dotnet -ArgumentList 'run', "`"$viewDir/view.cs`"", '--', "`"$work`"" -WorkingDirectory $viewDir -RedirectStandardOutput $viewLog -PassThru
 try {
@@ -222,7 +221,7 @@ try {
     }
     $viewer = (Invoke-WebRequest "${address}trace/$($failed[0].key)" -UseBasicParsing).Content
     if (!$viewer.Contains('id="trace-data"')) { throw 'TraceViewer.Open did not open a trace' }
-    Write-Output "Verified view.cs from the README with $version."
+    Write-Output "Verified TraceViewer.Open with $version."
 } finally {
     $server.Kill($true) # with the program that dotnet run started
     $server.WaitForExit()

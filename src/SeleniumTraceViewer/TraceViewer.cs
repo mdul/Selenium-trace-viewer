@@ -61,7 +61,8 @@ public static class TraceViewer
             Console.WriteLine($"{tests.Count} test{(tests.Count == 1 ? "" : "s")}, {tests.Count(t => t.Status == "failed")} failed");
             Console.WriteLine($"{address}  (Ctrl+C to stop)");
             if (openBrowser) OpenBrowser(address);
-            server.RunAsync().GetAwaiter().GetResult();
+            // Not on the calling thread: a UI or STA test thread would wait for itself.
+            Task.Run(server.RunAsync).GetAwaiter().GetResult();
         }
         finally { Console.CancelKeyPress -= Stop; }
     }

@@ -53,26 +53,6 @@ public class DialogTests
         }
     }
 
-    /// <summary>
-    /// Starts an untraced browser and opens the page once. On build agents a new browser sometimes
-    /// hangs on its first page; that one is replaced once, before any tracing is involved.
-    /// </summary>
-    private IWebDriver StartReady(string browser)
-    {
-        IWebDriver Open()
-        {
-            var driver = Start(browser);
-            driver.Navigate().GoToUrl(TestDrivers.PageUrl("dialog-page.html"));
-            return driver;
-        }
-        try { return Open(); }
-        catch (WebDriverException ex)
-        {
-            TestContext.Out.WriteLine($"{browser} didn't open its first page, starting another: {ex.Message}");
-            return Open();
-        }
-    }
-
     private T Added<T>(T driver) where T : IWebDriver
     {
         lock (_drivers) _drivers.Add(driver); // the comparison runs its browsers at the same time
@@ -162,9 +142,9 @@ public class DialogTests
     {
         // Not in parallel: Selenium picks a free port for each driver, and two that start together can
         // pick the same one. Also, a missing browser skips the test from here.
-        var plainDriver = StartReady(browser);
-        var lightDriver = StartReady(browser);
-        var fullDriver = StartReady(browser);
+        var plainDriver = Start(browser);
+        var lightDriver = Start(browser);
+        var fullDriver = Start(browser);
         List<string> plain = [], light = [], full = [];
         Parallel.Invoke(
             () => plain = Transcript(plainDriver),

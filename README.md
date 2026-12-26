@@ -90,14 +90,13 @@ $env:SELENIUM_TRACE_DIR    = "D:\traces\{RunId}\{Browser}"
 dotnet test
 ```
 
-**2. Look.** Install the `selenium-trace` tool once (it needs the .NET 10 SDK), then point it at the folder:
+**2. Look.** Open the whole folder, from a console app or from a test you start by hand:
 
-```bash
-dotnet tool install --global TraceViewer.Selenium.Tool --prerelease
-selenium-trace view D:\traces
+```csharp
+TraceViewer.Open(@"D:\traces");
 ```
 
-Your browser lists the runs, with failed tests first. Filter by status, search by test ID, name or error, and click a test to open its trace. **Refresh** picks up tests that finished since. The page is served on your computer only. `selenium-trace --help` lists the options.
+Your browser lists the runs, with failed tests first. Filter by status, search by test ID, name or error, and click a test to open its trace. **Refresh** picks up tests that finished since. The page is served on your computer only, until you press Ctrl+C or stop the test.
 
 By default only failed tests keep a trace. Every other test leaves one line in a `.tests.jsonl` file in the same folder, so the list also shows what passed. A test that isn't listed didn't use a traced browser, or its process was killed. Set `RecordResults = false` to leave the lines out.
 
@@ -194,8 +193,8 @@ o.UseStorage(new MyStorage());                            // anything else: impl
 ### Opening a trace
 
 - With `ExportHtml = true`, open the `.html` file. The viewer embeds captured resources and leaves unavailable assets blank. This can affect layout on pages with missing images, styles or fonts.
-- For a folder of traces, or a ZIP, use [`selenium-trace view`](#record-now-look-later).
-- Convert a saved trace later with `TraceViewer.ExportHtml("path/to/X.trace.zip")`. Use trusted traces only. ZIP import accepts schema 1.0 to 1.2 and limits uncompressed data to 128 MiB for `trace.json`, 64 MiB per other entry and 512 MiB total.
+- To look through a folder of traces, or open a ZIP, use [`TraceViewer.Open("path")`](#record-now-look-later).
+- Convert a saved trace to HTML later with `TraceViewer.ExportHtml("path/to/X.trace.zip")`. Use trusted traces only. ZIP import accepts schema 1.0 to 1.2 and limits uncompressed data to 128 MiB for `trace.json`, 64 MiB per other entry and 512 MiB total.
 
 ### Compatibility
 
@@ -353,7 +352,6 @@ Before schema 1.2, `runId` was different for every trace; that's now `traceId`.
 ```
 src/SeleniumTraceViewer             the package: tracing, trace file, HTML viewer (Export/Viewer/*)
 src/SeleniumTraceViewer.NUnit       TraceViewer.Selenium.NUnit (also .MSTest, .Xunit): test framework integration
-src/SeleniumTraceViewer.Tool        TraceViewer.Selenium.Tool: the selenium-trace command
 benchmarks/                         overhead measurements (docs/performance.md)
 tests/SeleniumTraceViewer.Tests     unit tests, offline browser tests (Pages/), live demo test
 tests/PackageSmoke                  clean installs, README, viewer, outcomes and attachments
@@ -373,8 +371,7 @@ dotnet test tests/SeleniumTraceViewer.Tests --filter "Category=Unit|Category=Off
 dotnet test tests/SeleniumTraceViewer.Tests -f net48 --filter "Category!=Live"   # one target only
 dotnet test tests/SeleniumTraceViewer.Tests --filter "Category=Live"   # seleniumbase.io + google.com
 dotnet test tests/SeleniumTraceViewer.Tests -p:SeleniumVersion=4.55.0 --filter "Category!=Live"
-for p in SeleniumTraceViewer SeleniumTraceViewer.NUnit SeleniumTraceViewer.MSTest SeleniumTraceViewer.Xunit SeleniumTraceViewer.Tool; do dotnet pack src/$p -c Release -o out; done   # the five .nupkg files
-dotnet run --project src/SeleniumTraceViewer.Tool -- view samples/traces   # the tool, without installing it
+for p in SeleniumTraceViewer SeleniumTraceViewer.NUnit SeleniumTraceViewer.MSTest SeleniumTraceViewer.Xunit; do dotnet pack src/$p -c Release -o out; done   # the four .nupkg files
 pwsh -NoProfile -File tests/PackageSmoke/Test-Packages.ps1 -Feed out   # use a clean output folder
 dotnet run -c Release --project benchmarks/SeleniumTraceViewer.Benchmarks   # overhead measurements
 ```

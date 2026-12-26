@@ -140,12 +140,16 @@ public class DialogTests
     [TestCase("firefox")]
     public void TracingDoesNotChangeWhatTheTestSees(string browser)
     {
-        var plainDriver = Start(browser); // here, so a missing browser skips the test
+        // Not in parallel: Selenium picks a free port for each driver, and two that start together can
+        // pick the same one. Also, a missing browser skips the test from here.
+        var plainDriver = Start(browser);
+        var lightDriver = Start(browser);
+        var fullDriver = Start(browser);
         List<string> plain = [], light = [], full = [];
         Parallel.Invoke(
             () => plain = Transcript(plainDriver),
-            () => light = Transcript(Traced(Start(browser), TraceDetail.Light)),
-            () => full = Transcript(Traced(Start(browser), TraceDetail.Full)));
+            () => light = Transcript(Traced(lightDriver, TraceDetail.Light)),
+            () => full = Transcript(Traced(fullDriver, TraceDetail.Full)));
         Assert.That(plain, Has.Some.EqualTo("confirm accepted: Order deleted"), "the page itself works");
 
         Assert.Multiple(() =>

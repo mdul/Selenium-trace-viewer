@@ -3,43 +3,31 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using SeleniumTraceViewer.Export;
 
-namespace SeleniumTraceViewer.Tool;
+namespace SeleniumTraceViewer.Export;
 
 /// <summary>
-/// Finds the traces in the given files and folders. Every <see cref="Scan"/> looks again, so tests
+/// Finds the traces in a folder and its subfolders, or reads a single one. Every <see cref="Scan"/> looks again, so tests
 /// that finish while the page is open show up; files that didn't change aren't read twice.
 /// </summary>
-internal sealed class TraceIndex(IReadOnlyList<string> paths)
+internal sealed class TraceIndex(string root)
 {
-    private const string TracePattern = "*.trace.zip";
-    private const string RecordsPattern = "*.tests.jsonl";
     private const long MaxMetadata = 4 * 1024 * 1024;
     private const long MaxTrace = 128 * 1024 * 1024; // as for opening a trace
-
-    private static readonly EnumerationOptions Recursive = new()
-    {
-        RecurseSubdirectories = true,
-        IgnoreInaccessible = true,
-        AttributesToSkip = FileAttributes.ReparsePoint, // links could lead out of the folder, or in circles
-    };
 
     private readonly record struct Stamp(long Length, DateTime Written);
     private readonly ConcurrentDictionary<string, (Stamp Stamp, TraceEntry[] Entries)> _read = new(StringComparer.Ordinal);
     private volatile IReadOnlyDictionary<string, string> _files = new Dictionary<string, string>();
 
     /// <summary>The file behind a key of the last scan. A page can't ask for any other file.</summary>
-    public string? FileFor(string key) => _files.GetValueOrDefault(key);
+    public string? FileFor(string key) => _files.TryGetValue(key, out var file) ? file : null;
 
     public IReadOnlyList<TraceEntry> Scan()
     {
-        var found = paths.SelectMany(root => Directory.Exists(root)
-                ? Directory.EnumerateFiles(root, TracePattern, Recursive).Concat(Directory.EnumerateFiles(root, RecordsPattern, Recursive))
-                    .Select(file => (File: Path.GetFullPath(file), Root: Path.GetFullPath(root)))
-                : [(File: Path.GetFullPath(root), Root: Path.GetDirectoryName(Path.GetFullPath(root))!)])
-            .DistinctBy(f => f.File)
-            .ToList();
+        var path = Path.GetFullPath(root);
+        var found = Directory.Exists(path)
+            ? FilesIn(path).Select(file => (File: file, Root: path)).ToList()
+            : [(File: path, Root: Path.GetDirectoryName(path)!)];
 
         var entries = found.AsParallel().AsOrdered().SelectMany(f => Read(f.File, f.Root)).ToList();
         _files = found.Where(f => !IsRecords(f.File)).ToDictionary(f => KeyFor(f.File), f => f.File);
@@ -51,9 +39,27 @@ internal sealed class TraceIndex(IReadOnlyList<string> paths)
             .ToList();
     }
 
-    private static bool IsRecords(string file) => file.EndsWith(".tests.jsonl", StringComparison.OrdinalIgnoreCase);
+    private static IEnumerable<string> FilesIn(string folder)
+    {
+        string[] files, folders;
+        try
+        {
+            files = Directory.GetFiles(folder);
+            // Links could lead out of the folder, or in circles.
+            folders = Directory.GetDirectories(folder).Where(d => (File.GetAttributes(d) & FileAttributes.ReparsePoint) == 0).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+        return files.Where(f => IsTrace(f) || IsRecords(f)).Concat(folders.SelectMany(FilesIn));
+    }
 
-    private static string KeyFor(string file) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(file)))[..16];
+    public static bool IsTrace(string file) => file.EndsWith(FileSystemTraceStorage.TraceExtension, StringComparison.OrdinalIgnoreCase);
+    private static bool IsRecords(string file) => file.EndsWith(FileSystemTraceStorage.RecordsExtension, StringComparison.OrdinalIgnoreCase);
+
+    private static string KeyFor(string file)
+    {
+        using var sha = SHA256.Create();
+        return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(file)), 0, 8).Replace("-", "").ToLowerInvariant();
+    }
 
     private TraceEntry[] Read(string file, string root)
     {
@@ -66,8 +72,8 @@ internal sealed class TraceIndex(IReadOnlyList<string> paths)
         catch (IOException) { return []; } // deleted since it was listed
         if (_read.TryGetValue(file, out var known) && known.Stamp == stamp) return known.Entries;
 
-        var relative = Path.GetRelativePath(root, file);
-        var folder = Path.GetDirectoryName(relative) is { Length: > 0 } sub ? sub : Path.GetFileName(root) is { Length: > 0 } name ? name : root;
+        var relative = file[root.Length..].TrimStart(Path.DirectorySeparatorChar);
+        var folder = Path.GetDirectoryName(relative) is { Length: > 0 } sub ? sub : new DirectoryInfo(root).Name;
         var entries = (IsRecords(file) ? ReadRecords(file) : [ReadTrace(file)])
             .Select(e => e with { File = relative, Folder = folder }).ToArray();
         _read[file] = (stamp, entries);
@@ -99,7 +105,7 @@ internal sealed class TraceIndex(IReadOnlyList<string> paths)
         {
             return new TraceEntry
             {
-                TestName = Path.GetFileName(file)[..^".trace.zip".Length] is { Length: > 0 } name ? name : file,
+                TestName = Path.GetFileName(file)[..^FileSystemTraceStorage.TraceExtension.Length] is { Length: > 0 } name ? name : file,
                 Status = "unreadable",
                 Error = $"This file can't be read: {ex.Message}",
                 StartedAt = File.GetLastWriteTimeUtc(file),

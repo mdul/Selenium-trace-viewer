@@ -44,6 +44,18 @@ jobs:
       - name: Build
         run: dotnet build samples/DemoShop.${{ matrix.framework }} -c Release
 
+      - name: Start Edge once
+        # On a new Ubuntu machine the first start takes about 25 s to load. Edge's own processes give up
+        # after 15 s, and the first command of the first test that uses Edge then hangs for minutes.
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            time timeout -k 5 60 microsoft-edge --headless=new --no-sandbox --disable-dev-shm-usage --no-first-run \
+              --user-data-dir="$(mktemp -d)" --dump-dom 'data:text/html,<p>Edge is ready</p>' 2>/dev/null | grep 'Edge is ready' && exit 0
+          done
+          echo "::warning::Edge didn't open a page in three attempts"
+
       - name: Run samples on all browsers (keep every trace)
         env:
           SELENIUM_TRACE_MODE: 'on'

@@ -64,8 +64,9 @@ internal static class HtmlViewerGenerator
                     {
                         if (!first) output.Write(',');
                         first = false;
-                        output.Write(JsonSerializer.Serialize(key));
-                        output.Write(":\"data:");
+                        output.Write('"');
+                        output.Write(JsonEncodedText.Encode(key).ToString());
+                        output.Write("\":\"data:");
                         output.Write(MimeTypeFor(key)); output.Write(";base64,");
                         output.Write(Convert.ToBase64String(bytes())); output.Write('"');
                     }

@@ -9,10 +9,10 @@ dotnet test tests/SeleniumTraceViewer.Tests -c Release --filter "Category!=Live"
 
 ## Rehearse a package installation
 
-Use an empty output directory. The script restores dependencies from NuGet and restricts all five package IDs to the local feed. It checks package metadata, symbols, the packaged README and HTML viewer, then runs real test projects with the adapters installed. The core consumer exports the viewer through a shared `netstandard2.0` library with NuGet framework fallback disabled. A `net8.0` host verifies that NuGet selects the .NET Standard assembly and runs it. The host can run on a newer installed runtime. Three failures per framework and runtime are deliberate. The script passes only when their traces and attachments are present and a passing test leaves no trace. Last, it installs the `selenium-trace` tool from the feed and checks that it lists all those tests and opens a trace.
+Use an empty output directory. The script restores dependencies from NuGet and restricts all four package IDs to the local feed. It checks package metadata, symbols, the packaged README and HTML viewer, then runs real test projects with the adapters installed. The core consumer exports the viewer through a shared `netstandard2.0` library with NuGet framework fallback disabled. A `net8.0` host verifies that NuGet selects the .NET Standard assembly and runs it. The host can run on a newer installed runtime. Three failures per framework and runtime are deliberate. The script passes only when their traces and attachments are present and a passing test leaves no trace. Last, it opens the folder with `TraceViewer.Open` and checks that it lists all those tests and opens a trace.
 
 ```powershell
-foreach ($project in 'SeleniumTraceViewer','SeleniumTraceViewer.NUnit','SeleniumTraceViewer.MSTest','SeleniumTraceViewer.Xunit','SeleniumTraceViewer.Tool') {
+foreach ($project in 'SeleniumTraceViewer','SeleniumTraceViewer.NUnit','SeleniumTraceViewer.MSTest','SeleniumTraceViewer.Xunit') {
     dotnet pack "src/$project" -c Release -o artifacts -p:ContinuousIntegrationBuild=true
     if ($LASTEXITCODE) { throw "Pack failed for $project" }
 }

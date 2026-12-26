@@ -189,7 +189,7 @@ async function load() {
     $('note').textContent = 'Updated ' + new Date().toLocaleTimeString([], { timeStyle: 'short' });
     render();
   } catch {
-    $('note').textContent = 'Not connected. Is selenium-trace still running in the terminal?';
+    $('note').textContent = 'Not connected. Is the program that opened this page still running?';
   } finally {
     $('refresh').disabled = false;
   }

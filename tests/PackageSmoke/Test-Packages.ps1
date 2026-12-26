@@ -40,7 +40,7 @@ function Test-SourceLink($entry, $commit) {
 $commit = git rev-parse HEAD
 if ($LASTEXITCODE) { throw 'Run this check from the checkout used to pack.' }
 $packages = @(Get-ChildItem -LiteralPath $Feed -File | Where-Object Extension -In '.nupkg','.snupkg')
-if ($packages.Count -ne 10) { throw 'Expected five packages and five symbol packages.' }
+if ($packages.Count -ne 8) { throw 'Expected four packages and four symbol packages.' }
 foreach ($suffix in @('', '.NUnit', '.MSTest', '.Xunit')) {
     $id = "$coreId$suffix"
     $packageTargets = @('net10.0', 'net48')
@@ -82,26 +82,6 @@ foreach ($suffix in @('', '.NUnit', '.MSTest', '.Xunit')) {
             }
         } finally { $zip.Dispose() }
     }
-}
-
-# The selenium-trace tool: its own layout and readme, and no Selenium inside.
-$toolId = "$coreId.Tool"
-foreach ($extension in 'nupkg','snupkg') {
-    $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $Feed "$toolId.$version.$extension"))
-    try {
-        $meta = ([xml](Read-ZipText $zip "$toolId.nuspec")).package.metadata
-        if ($meta.id -cne $toolId -or $meta.version -cne $version) { throw "Wrong package identity for $toolId" }
-        if ($meta.repository.commit -ne $commit) { throw "Wrong source commit in $toolId" }
-        if ($extension -eq 'snupkg') {
-            Test-SourceLink $zip.GetEntry('tools/net10.0/any/SeleniumTraceViewer.Tool.pdb') $commit
-            continue
-        }
-        foreach ($file in 'README.md','LICENSE','NOTICE','icon.png','tools/net10.0/any/DotnetToolSettings.xml') {
-            if (!$zip.GetEntry($file)) { throw "Missing $file for $toolId" }
-        }
-        if (!(Read-ZipText $zip 'README.md').Contains("dotnet tool install --global $toolId --prerelease")) { throw "Wrong install command for $toolId" }
-        if ($zip.Entries | Where-Object Name -Like 'Selenium.*') { throw "$toolId contains Selenium" }
-    } finally { $zip.Dispose() }
 }
 
 # A fresh packages directory avoids testing a cached build of the same version.
@@ -217,31 +197,34 @@ wait.Until(d => ((IJavaScriptExecutor)d).ExecuteScript(
     }
 }
 
-# The tool, installed from the feed, lists what the consumers above recorded.
-$toolDir = Join-Path $work 'tool'
-dotnet tool install $toolId --version $version --tool-path $toolDir --configfile $config
-if ($LASTEXITCODE) { throw 'Tool installation failed' }
-$command = (Get-ChildItem -LiteralPath $toolDir -File | Where-Object BaseName -eq 'selenium-trace').FullName
-$toolLog = Join-Path $work 'tool.log'
-$server = Start-Process $command -ArgumentList 'view', "`"$work`"", '--no-open' -RedirectStandardOutput $toolLog -PassThru
+# The README's view.cs, with the core package from the feed, lists what the consumers above recorded.
+$readme = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../../README.md')
+$view = [regex]::Match($readme, '(?s)```csharp\s+(#:package TraceViewer\.Selenium@.+?)```').Groups[1].Value
+if (!$view) { throw 'No view.cs in the README' }
+$viewDir = Join-Path $work 'view'
+New-Item -ItemType Directory -Path $viewDir | Out-Null
+# Only the version and the browser differ from the README.
+$view.Replace('@*-*', "@$version").Replace('");', '", openBrowser: false);') | Set-Content -LiteralPath "$viewDir/view.cs"
+$viewLog = Join-Path $work 'view.log'
+$server = Start-Process dotnet -ArgumentList 'run', "`"$viewDir/view.cs`"", '--', "`"$work`"" -WorkingDirectory $viewDir -RedirectStandardOutput $viewLog -PassThru
 try {
     $address = $null
-    for ($i = 0; $i -lt 60 -and !$address; $i++) {
+    for ($i = 0; $i -lt 240 -and !$address; $i++) {
         Start-Sleep -Milliseconds 500
-        if ((Get-Content -Raw -LiteralPath $toolLog) -match 'http://127\.0\.0\.1:\d+/') { $address = $Matches[0] }
+        if ((Get-Content -Raw -LiteralPath $viewLog) -match 'http://127\.0\.0\.1:\d+/') { $address = $Matches[0] }
     }
-    if (!$address) { throw 'selenium-trace did not start' }
+    if (!$address) { Get-Content -LiteralPath $viewLog; throw 'TraceViewer.Open did not start' }
     $tests = (Invoke-WebRequest "${address}api/tests" -UseBasicParsing).Content | ConvertFrom-Json
     $failed = @($tests | Where-Object { $_.status -eq 'failed' -and $_.key })
     $passed = @($tests | Where-Object { $_.status -eq 'passed' -and !$_.key })
     if ($failed.Count -ne 9 * $runtimeTargets.Count -or $passed.Count -ne 3 * $runtimeTargets.Count) {
-        throw "selenium-trace lists $($failed.Count) failed tests and $($passed.Count) passing ones without a trace"
+        throw "TraceViewer.Open lists $($failed.Count) failed tests and $($passed.Count) passing ones without a trace"
     }
     $viewer = (Invoke-WebRequest "${address}trace/$($failed[0].key)" -UseBasicParsing).Content
-    if (!$viewer.Contains('id="trace-data"')) { throw 'selenium-trace did not open a trace' }
-    Write-Output "Verified the selenium-trace tool $version."
+    if (!$viewer.Contains('id="trace-data"')) { throw 'TraceViewer.Open did not open a trace' }
+    Write-Output "Verified view.cs from the README with $version."
 } finally {
-    Stop-Process -Id $server.Id
+    $server.Kill($true) # with the program that dotnet run started
     $server.WaitForExit()
 }
 if ($onRunner) { exit 0 }

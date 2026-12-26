@@ -1,22 +1,21 @@
-#if NET
-extern alias tool;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Support.UI;
 using System.IO.Compression;
 using System.Net;
+using System.Net.Http;
 using System.Text.Json;
-using tool::SeleniumTraceViewer.Tool;
+using SeleniumTraceViewer.Export;
 
 namespace SeleniumTraceViewer.Tests;
 
-/// <summary>The selenium-trace command: finding traces, and the page that lists them.</summary>
+/// <summary>TraceViewer.Open: finding the traces in a folder, and the page that lists them.</summary>
 [TestFixture]
-public class ToolTests
+public class ViewFolderTests
 {
     private string _dir = "";
 
     [SetUp]
-    public void SetUp() => Directory.CreateDirectory(_dir = Path.Combine(Path.GetTempPath(), "stv-tool-" + Guid.NewGuid().ToString("N")));
+    public void SetUp() => Directory.CreateDirectory(_dir = Path.Combine(Path.GetTempPath(), "stv-view-" + Guid.NewGuid().ToString("N")));
 
     [TearDown]
     public void TearDown() => Directory.Delete(_dir, true);
@@ -49,7 +48,7 @@ public class ToolTests
         Zip("chrome/a.trace.zip", Meta("Fails", "Failed", id: "TC-7", error: "boom"));
         var records = Path.Combine(_dir, "chrome", "nightly-1.tests.jsonl");
         File.WriteAllText(records, Meta("Passes") + "\n" + """{"testName":"cut o""");
-        var index = new TraceIndex([_dir]);
+        var index = new TraceIndex(_dir);
 
         var tests = index.Scan();
         Assert.That(tests.Select(t => (t.TestName, t.TestId, t.Status, t.RunId, t.Error)), Is.EquivalentTo(new[]
@@ -69,7 +68,7 @@ public class ToolTests
         // Before 1.2 every trace had its own runId, and metadata.json had no error or times.
         Zip("monday/old.trace.zip", """{"traceSchemaVersion":"1.1","testName":"Old","status":"Failed"}""",
             """{"schemaVersion":"1.1","metadata":{"runId":"run-1","testName":"Old","status":"Failed","testErrorMessage":"why","startedAtUtc":"2026-12-20T10:00:00Z"},"actions":[]}""");
-        var test = new TraceIndex([_dir]).Scan().Single();
+        var test = new TraceIndex(_dir).Scan().Single();
         Assert.That((test.RunId, test.Folder, test.Error, test.StartedAt?.Hour), Is.EqualTo(((string?)null, "monday", "why", (int?)10)));
     }
 
@@ -84,7 +83,7 @@ public class ToolTests
         var copies = Directory.CreateDirectory(Path.Combine(_dir, "results", "In", "machine")).FullName;
         foreach (var file in new[] { trace, old }) File.Copy(file, Path.Combine(copies, Path.GetFileName(file)));
 
-        Assert.That(new TraceIndex([_dir]).Scan().Select(t => (t.TestName, t.Folder)), Is.EquivalentTo(new[] { ("New", "chrome"), ("Old", "chrome") }));
+        Assert.That(new TraceIndex(_dir).Scan().Select(t => (t.TestName, t.Folder)), Is.EquivalentTo(new[] { ("New", "chrome"), ("Old", "chrome") }));
     }
 
     [Test]
@@ -94,18 +93,21 @@ public class ToolTests
         File.WriteAllText(Path.Combine(_dir, "broken.trace.zip"), "not a zip");
         Zip("list.trace.zip", "[]", "[]");
         Zip("good.trace.zip", Meta("Good"));
-        Assert.That(new TraceIndex([_dir]).Scan().Select(t => (t.TestName, t.Status)), Is.EquivalentTo(new[]
+        Assert.That(new TraceIndex(_dir).Scan().Select(t => (t.TestName, t.Status)), Is.EquivalentTo(new[]
             { ("broken", "unreadable"), ("list", "unreadable"), ("Good", "passed") }));
     }
 
-    [TestCase("view", "--port", "0")]
-    [TestCase("view", "--port")]
-    [TestCase("view", "--nope")]
-    [TestCase("view", "no-such-folder")]
-    [TestCase("show")]
+    [Test]
     [Category("Unit")]
-    public void Arguments_WrongOnes_AreRejected(params string[] args)
-        => Assert.Throws<ArgumentException>(() => tool::SeleniumTraceViewer.Tool.Program.Parse(args));
+    public void Open_WithoutATrace_SaysWhy()
+    {
+        var other = Path.Combine(_dir, "notes.txt");
+        File.WriteAllText(other, "");
+        Assert.Throws<FileNotFoundException>(() => TraceViewer.Open(Path.Combine(_dir, "no-such-folder")));
+        Assert.Throws<ArgumentException>(() => TraceViewer.Open(other));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TraceViewer.Open(_dir, port: 70000));
+        TraceViewer.Open(_dir); // an empty folder: prints that and returns
+    }
 
     [Test]
     [Category("Unit")]
@@ -113,7 +115,7 @@ public class ToolTests
     {
         Zip("good.trace.zip", Meta("Good"));
         var bad = Zip("bad.trace.zip", Meta("Bad"), """{"schemaVersion":"9.0","metadata":{},"actions":[]}""");
-        var index = new TraceIndex([_dir]);
+        var index = new TraceIndex(_dir);
         var keys = index.Scan().ToDictionary(t => t.TestName, t => t.Key);
         using var server = ViewServer.Start(index);
         var running = server.RunAsync();
@@ -122,7 +124,7 @@ public class ToolTests
         var viewer = await http.GetAsync("trace/" + keys["Good"]);
         Assert.That(viewer.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(await viewer.Content.ReadAsStringAsync(), Does.Contain("id=\"trace-data\"").And.EndWith("</html>").Or.EndWith("</html>\n").Or.EndWith("</html>\r\n"));
-        Assert.That((await http.GetAsync("trace/" + keys["Bad"])).StatusCode, Is.EqualTo(HttpStatusCode.UnprocessableEntity));
+        Assert.That((int)(await http.GetAsync("trace/" + keys["Bad"])).StatusCode, Is.EqualTo(422));
         Assert.That((await http.GetAsync("trace/" + Uri.EscapeDataString(bad))).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
 
         // DNS rebinding: a website that makes its own name point here must not get the traces.
@@ -132,7 +134,8 @@ public class ToolTests
         Assert.That(await refused.Content.ReadAsStringAsync(), Does.Not.Contain("Good"));
 
         server.Dispose();
-        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(await Task.WhenAny(running, Task.Delay(5000)), Is.SameAs(running));
+        await running;
     }
 
     [Test]
@@ -151,7 +154,7 @@ public class ToolTests
         File.WriteAllText(Path.Combine(_dir, "x.tests.jsonl"),
             Meta("Passes", run: "tonight", minute: 1) + "\n" + Meta("<b>Odd</b> name", run: "tonight", minute: 2) + "\n" + Meta("Earlier", run: "yesterday") + "\n");
 
-        using var server = ViewServer.Start(new TraceIndex([_dir]));
+        using var server = ViewServer.Start(new TraceIndex(_dir));
         _ = server.RunAsync();
         var browser = driver.WrappedDriver;
         var wait = new WebDriverWait(browser, TimeSpan.FromSeconds(10));
@@ -176,4 +179,3 @@ public class ToolTests
         wait.Until(_ => Names() is ["Buys"]); // the search is still there
     }
 }
-#endif

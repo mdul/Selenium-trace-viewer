@@ -53,7 +53,7 @@
     </PropertyGroup>
   </Target>
 
-  <Target Name="PackReadme" BeforeTargets="_GetPackageFiles" Condition="'$(PackAsTool)' != 'true'">
+  <Target Name="PackReadme" BeforeTargets="_GetPackageFiles">
     <PropertyGroup>
       <_PackedReadme>$(IntermediateOutputPath)README.md</_PackedReadme>
     </PropertyGroup>

@@ -13,7 +13,6 @@
     <Project Path="src/SeleniumTraceViewer.MSTest/SeleniumTraceViewer.MSTest.csproj" />
     <Project Path="src/SeleniumTraceViewer.NUnit/SeleniumTraceViewer.NUnit.csproj" />
     <Project Path="src/SeleniumTraceViewer.Xunit/SeleniumTraceViewer.Xunit.csproj" />
-    <Project Path="src/SeleniumTraceViewer.Tool/SeleniumTraceViewer.Tool.csproj" />
     <Project Path="src/SeleniumTraceViewer/SeleniumTraceViewer.csproj" />
   </Folder>
   <Folder Name="/tests/">

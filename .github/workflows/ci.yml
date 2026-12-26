@@ -64,7 +64,7 @@ jobs:
       - name: Pack
         shell: bash
         run: |
-          for p in SeleniumTraceViewer SeleniumTraceViewer.NUnit SeleniumTraceViewer.MSTest SeleniumTraceViewer.Xunit SeleniumTraceViewer.Tool; do
+          for p in SeleniumTraceViewer SeleniumTraceViewer.NUnit SeleniumTraceViewer.MSTest SeleniumTraceViewer.Xunit; do
             dotnet pack src/$p -c Release -o artifacts
           done
       - name: Test installed packages

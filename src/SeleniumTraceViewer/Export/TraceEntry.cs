@@ -1,7 +1,6 @@
 using System.Text.Json;
-using SeleniumTraceViewer.Export;
 
-namespace SeleniumTraceViewer.Tool;
+namespace SeleniumTraceViewer.Export;
 
 /// <summary>One test in the list: a saved trace, or the record of a test whose trace wasn't kept.</summary>
 internal sealed record TraceEntry
@@ -51,6 +50,26 @@ internal sealed record TraceEntry
             StartedAt = start,
             DurationMs = start != null && end >= start ? (end - start).Value.TotalMilliseconds : null,
         };
+    }
+
+    /// <summary>Writes the entry for the page. By hand, as reflection is off in "dotnet run view.cs".</summary>
+    public void WriteTo(Utf8JsonWriter json)
+    {
+        json.WriteStartObject();
+        json.WriteString("key", Key);
+        json.WriteString("runId", RunId);
+        json.WriteString("folder", Folder);
+        json.WriteString("file", File);
+        json.WriteString("testId", TestId);
+        json.WriteString("testName", TestName);
+        json.WriteString("className", ClassName);
+        json.WriteString("recordingName", RecordingName);
+        json.WriteString("browser", Browser);
+        json.WriteString("status", Status);
+        json.WriteString("error", Error);
+        if (StartedAt is { } start) json.WriteString("startedAt", start);
+        if (DurationMs is { } duration) json.WriteNumber("durationMs", duration);
+        json.WriteEndObject();
     }
 
     public static string? Text(JsonElement e, string name)

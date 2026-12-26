@@ -37,6 +37,9 @@ public sealed class TraceSession
 
     private StoredTrace? _lastStop;
 
+    // The ID given to SetTestId, and the test it was given for (null outside a test framework).
+    private (string Id, string? ForTest)? _testId;
+
     /// <summary>One trace in the making: a whole test, or a piece of one.</summary>
     private sealed class Recording(TraceContext context, TestIdentity? test)
     {
@@ -102,7 +105,7 @@ public sealed class TraceSession
         _redactor = options.Mode == TraceMode.Off ? Redactor.None : new Redactor(options);
         _owner = TestFrameworks.CurrentTest;
         // Until something is recorded: an empty context, without a folder on disk.
-        _current = new Recording(new TraceContext(NewRun(_owner), Path.Combine(Path.GetTempPath(), "selenium-trace-viewer", "off"),
+        _current = new Recording(new TraceContext(NewRun(_owner, TestIdFor(_owner, rotated: false)), Path.Combine(Path.GetTempPath(), "selenium-trace-viewer", "off"),
             createDirectory: false) { Redactor = _redactor }, _owner);
         if (options.Mode == TraceMode.Off) return;
 
@@ -233,14 +236,27 @@ public sealed class TraceSession
         }
     }
 
-    private TraceRun NewRun(TestIdentity? test, string? name = null)
+    /// <summary>
+    /// The caller's ID for a recording of this test. Pieces of one test share it; the next test of a
+    /// shared driver starts without one.
+    /// </summary>
+    private string TestIdFor(TestIdentity? test, bool rotated)
+    {
+        if (rotated && test == null) return "";
+        if (_testId is { } set && set.ForTest == test?.Id) return set.Id;
+        return test?.Id == _owner?.Id ? Options.TestId?.Trim() ?? "" : "";
+    }
+
+    private TraceRun NewRun(TestIdentity? test, string testId, string? name = null)
     {
         // An explicit name applies to the driver's own test; a shared driver's later traces
         // are named after the tests they belong to.
         var useOptions = test == null || test.Id == _owner?.Id;
         return new TraceRun
         {
-            RunId = IdGenerator.NewRunId(),
+            RunId = string.IsNullOrWhiteSpace(Options.RunId) ? SeleniumTrace.GeneratedRunId : Options.RunId!.Trim(),
+            TraceId = IdGenerator.NewTraceId(),
+            TestId = testId,
             TestName = (useOptions ? Options.TestName : null) ?? test?.Name ?? "",
             SuiteName = (useOptions ? Options.ClassName : null) ?? test?.ClassName ?? "",
             RecordingName = name ?? "",
@@ -256,8 +272,8 @@ public sealed class TraceSession
 
     private Recording NewRecording(TraceContext? previous, TestIdentity? test, string? name = null, bool manual = false)
     {
-        var run = NewRun(test, name);
-        var workDir = Path.Combine(Path.GetTempPath(), "selenium-trace-viewer", run.RunId.Replace("run-", ""));
+        var run = NewRun(test, TestIdFor(test, rotated: previous != null), name);
+        var workDir = Path.Combine(Path.GetTempPath(), "selenium-trace-viewer", run.TraceId.Replace("trace-", ""));
         // Ids continue across a shared driver's traces, so pages (windows) keep their ids.
         var context = new TraceContext(run, Path.Combine(workDir, "resources"), ids: previous?.Ids) { Redactor = _redactor };
         if (previous == null)
@@ -295,6 +311,22 @@ public sealed class TraceSession
     {
         Context.Run.TestName = testName ?? "";
         if (className != null) Context.Run.SuiteName = className;
+    }
+
+    /// <summary>
+    /// Gives the current test your own ID, e.g. a test case number or a parameter, when it isn't
+    /// known at <c>WithTracing</c> time (see <see cref="TraceOptions.TestId"/>). It applies to the
+    /// whole test: also to pieces started later. An empty ID removes it.
+    /// </summary>
+    public void SetTestId(string? testId)
+    {
+        lock (_gate)
+        {
+            if (_recording) BeforeAction(); // a shared driver may still be on the previous test's trace
+            var id = testId?.Trim() ?? "";
+            _testId = (id, (TestFrameworks.CurrentTest ?? _current.Test)?.Id);
+            Context.Run.TestId = id;
+        }
     }
 
     /// <summary>
@@ -467,6 +499,7 @@ public sealed class TraceSession
         run.TestName = info.TestName;
         run.SuiteName = info.ClassName;
         run.RecordingName = info.RecordingName;
+        run.TestId = info.TestId;
         run.TestOutcome = recording.Outcome;
         run.TestErrorMessage = recording.ErrorMessage;
         run.TestStackTrace = recording.StackTrace;
@@ -481,7 +514,12 @@ public sealed class TraceSession
         var failed = false;
         try
         {
-            if (!keep) return null;
+            if (!keep)
+            {
+                if (context.Actions.Count > 0 || (recording.Test != null && recording.Outcome != TestOutcome.Unknown))
+                    WriteRecord(context, info);
+                return null;
+            }
             zipPath = Path.Combine(recording.WorkDir!, "trace.zip");
             var htmlPath = Options.ExportHtml ? Path.Combine(recording.WorkDir!, "trace.html") : null;
 
@@ -511,11 +549,26 @@ public sealed class TraceSession
             SaveError = ex;
             var kept = zipPath != null && File.Exists(zipPath) ? $" The trace is in {zipPath}." : "";
             System.Console.Error.WriteLine($"Selenium trace could not be saved: {ex.Message}.{kept}");
+            WriteRecord(context, info, ex.Message);
             return null;
         }
         finally
         {
             if (!failed) TryDelete(recording.WorkDir); // on failure the work folder keeps the trace
+        }
+    }
+
+    /// <summary>Notes how a test went when there's no trace to tell. Like saving, it never fails the test.</summary>
+    private void WriteRecord(TraceContext context, TraceInfo info, string? saveError = null)
+    {
+        if (!Options.RecordResults || Options.Storage is not FileSystemTraceStorage files) return;
+        try
+        {
+            files.AppendRecord(info, TraceDocument.BuildRecordLine(context, saveError));
+        }
+        catch (Exception ex)
+        {
+            System.Console.Error.WriteLine($"Selenium trace: the test's result could not be recorded: {ex.Message}");
         }
     }
 
@@ -541,7 +594,8 @@ public sealed class TraceSession
     {
         var run = recording.Context.Run;
         var first = recording.Context.Actions.FirstOrDefault(a => a.SourceMember != null);
-        var testName = !string.IsNullOrEmpty(run.TestName) ? run.TestName : first?.SourceMember ?? "trace";
+        var testName = !string.IsNullOrEmpty(run.TestName) ? run.TestName
+            : first?.SourceMember ?? (run.TestId.Length > 0 ? run.TestId : "trace");
         var className = !string.IsNullOrEmpty(run.SuiteName) ? run.SuiteName : first?.SourceType ?? "";
 
         return new TraceInfo
@@ -558,6 +612,8 @@ public sealed class TraceSession
             },
             StartedAt = run.StartedAtUtc,
             RunId = run.RunId,
+            TraceId = run.TraceId,
+            TestId = _redactor.Scrub(run.TestId),
             Browser = run.BrowserName,
         };
     }
@@ -566,7 +622,10 @@ public sealed class TraceSession
     /// A failed action counts unless a later action repeated it successfully, which is what a
     /// <c>WebDriverWait</c> does while it polls for an element.
     /// </summary>
-    internal static bool HasUnrecoveredFailure(IReadOnlyList<TraceAction> actions)
+    internal static bool HasUnrecoveredFailure(IReadOnlyList<TraceAction> actions) => UnrecoveredFailure(actions) != null;
+
+    /// <summary>The first failed action that counts, or null.</summary>
+    internal static TraceAction? UnrecoveredFailure(IReadOnlyList<TraceAction> actions)
     {
         for (var i = 0; i < actions.Count; i++)
         {
@@ -579,9 +638,9 @@ public sealed class TraceSession
                 recovered = b.Status == TraceStatus.Passed && b.SeleniumCommandName == a.SeleniumCommandName
                             && b.DisplaySelector == a.DisplaySelector && b.Title == a.Title;
             }
-            if (!recovered) return true;
+            if (!recovered) return a;
         }
-        return false;
+        return null;
     }
 
     private static string ArtifactName(TraceInfo info)
@@ -591,6 +650,8 @@ public sealed class TraceSession
         var dot = cls.LastIndexOf('.');
         if (dot >= 0) cls = cls[(dot + 1)..];
         var name = string.IsNullOrEmpty(cls) ? info.TestName : $"{cls}.{info.TestName}";
+        // The ID goes first: long names are cut off at the end.
+        if (info.TestId.Length > 0 && name != info.TestId) name = $"{info.TestId}.{name}";
         return PathTemplate.SafeName(info.RecordingName.Length == 0 ? name : $"{name}.{info.RecordingName}");
     }
 

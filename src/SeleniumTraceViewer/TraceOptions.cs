@@ -64,6 +64,20 @@ public sealed class TraceOptions
     /// <summary>The test class (or suite). When null it is taken like <see cref="TestName"/>.</summary>
     public string? ClassName { get; set; }
 
+    /// <summary>
+    /// Your own ID for the test, e.g. a test case number or a parameter: any text. It's kept next to
+    /// the test's name, not instead of it, and doesn't have to be unique. Use
+    /// <see cref="TraceSession.SetTestId"/> when it isn't known yet when the driver is created.
+    /// </summary>
+    public string? TestId { get; set; }
+
+    /// <summary>
+    /// Names the test run, e.g. <c>nightly-2026-12-26</c> or a build number. All traces of a run share
+    /// it. When null, one is generated for the process. Set it (or <c>SELENIUM_TRACE_RUN_ID</c>) when a
+    /// run consists of several test projects: each is a process of its own.
+    /// </summary>
+    public string? RunId { get; set; }
+
     public string? FrameworkName { get; set; }
 
     public bool CaptureScreenshots { get; set; } = true;
@@ -126,6 +140,13 @@ public sealed class TraceOptions
         return this;
     }
 
+    /// <summary>
+    /// Write one line about each test whose trace isn't kept, so a run's folder also shows what
+    /// passed. The lines go to a <c>.tests.jsonl</c> file in the folder the trace would have been
+    /// saved in. Applies to the built-in file storage.
+    /// </summary>
+    public bool RecordResults { get; set; } = true;
+
     /// <summary>Print where each saved trace was written to standard output.</summary>
     public bool PrintLocation { get; set; } = true;
 
@@ -134,7 +155,8 @@ public sealed class TraceOptions
 
     /// <summary>
     /// Saves traces in a folder. The path may contain tokens: <c>{TestName}</c>, <c>{ClassName}</c>,
-    /// <c>{Outcome}</c>, <c>{Date}</c>, <c>{Time}</c>, <c>{RunId}</c>, <c>{Browser}</c>.
+    /// <c>{TestId}</c>, <c>{Outcome}</c>, <c>{Date}</c>, <c>{Time}</c>, <c>{RunId}</c>,
+    /// <c>{TraceId}</c>, <c>{Browser}</c>.
     /// Relative paths resolve against the current working directory.
     /// </summary>
     public TraceOptions SaveTo(string directory)
@@ -189,6 +211,9 @@ public sealed class TraceOptions
             _ => throw new InvalidOperationException(
                 $"{SeleniumTrace.DetailVariable}='{detail}' is not valid. Use light or full."),
         };
+
+        var runId = getVariable(SeleniumTrace.RunIdVariable);
+        if (!string.IsNullOrWhiteSpace(runId)) RunId = runId;
 
         // A custom storage provider (e.g. cloud) is left alone: the variable only redirects local output.
         var dir = getVariable(SeleniumTrace.DirectoryVariable);

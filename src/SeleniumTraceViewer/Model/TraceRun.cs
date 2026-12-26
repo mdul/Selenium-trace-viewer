@@ -2,7 +2,12 @@ namespace SeleniumTraceViewer.Model;
 
 public class TraceRun
 {
+    /// <summary>The test run this trace belongs to. Shared by all traces of the run (see <see cref="TraceOptions.RunId"/>).</summary>
     public string RunId { get; set; } = string.Empty;
+    /// <summary>Unique for every trace, also when a test runs twice in one run.</summary>
+    public string TraceId { get; set; } = string.Empty;
+    /// <summary>The caller's own ID for the test (see <see cref="TraceOptions.TestId"/>). Empty when none was given.</summary>
+    public string TestId { get; set; } = string.Empty;
     public string TestName { get; set; } = string.Empty;
     public string SuiteName { get; set; } = string.Empty;
     /// <summary>The name given to <see cref="TraceSession.Start"/>, when only a piece was recorded.</summary>
@@ -21,7 +26,7 @@ public class TraceRun
     public ViewportSize Viewport { get; set; } = new();
     public double DeviceScaleFactor { get; set; } = 1;
     public string UserAgent { get; set; } = string.Empty;
-    public string TraceSchemaVersion { get; set; } = Export.TraceDocument.SchemaVersion;
+    public string TraceSchemaVersion { get; set; } = Export.TraceSchema.Version;
     public TraceStatus Status { get; set; }
     public TestOutcome TestOutcome { get; set; }
     public string? TestErrorMessage { get; set; }

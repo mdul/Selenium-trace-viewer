@@ -98,7 +98,7 @@ Sample Measure(Action<TraceOptions>? configure, Action<IWebDriver> body)
     var raw = Browsers.Create(browser);
     IWebDriver driver = configure == null ? raw : raw.WithTracing(o =>
     {
-        o.SaveTo(Path.Combine(outDir, "{RunId}"));
+        o.SaveTo(Path.Combine(outDir, "{TraceId}"));
         o.PrintLocation = false;
         o.TestName = "Checkout";
         configure(o);

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\Packaging.props" />
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>SeleniumTraceViewer.Tool</RootNamespace>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>selenium-trace</ToolCommandName>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+
+    <PackageId>TraceViewer.Selenium.Tool</PackageId>
+    <Description>The selenium-trace command: browse the traces of a whole test run in your browser, failures first, and open any of them. For traces recorded with TraceViewer.Selenium.</Description>
+    <PackageTags>selenium;webdriver;trace;viewer;test;debugging;dotnet-tool</PackageTags>
+  </PropertyGroup>
+
+  <!-- The viewer export is compiled in rather than referenced: a reference to the core package would
+       bring Selenium along, which reading a trace doesn't need. -->
+  <ItemGroup>
+    <Compile Include="..\SeleniumTraceViewer\Export\TraceArchive.cs" Link="Export\TraceArchive.cs" />
+    <Compile Include="..\SeleniumTraceViewer\Export\TraceSchema.cs" Link="Export\TraceSchema.cs" />
+    <Compile Include="..\SeleniumTraceViewer\Export\HtmlViewerGenerator.cs" Link="Export\HtmlViewerGenerator.cs" />
+    <EmbeddedResource Include="..\SeleniumTraceViewer\Export\Viewer\viewer.*" Link="Export\Viewer\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="index.html" LogicalName="index.html" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="SeleniumTraceViewer.Tests" />
+  </ItemGroup>
+
+</Project>

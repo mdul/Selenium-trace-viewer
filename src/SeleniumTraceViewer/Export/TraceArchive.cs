@@ -38,7 +38,15 @@ internal static class TraceArchive
     private const int MiB = 1024 * 1024;
     private static readonly Regex ResourceName = new(@"\Aresources/[A-Za-z0-9][A-Za-z0-9._-]{0,254}\z");
 
-    public static void ExportHtml(string zipPath, string htmlPath)
+    public static void ExportHtml(string zipPath, string htmlPath) => ExportHtml(zipPath, () =>
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(htmlPath));
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        return new StreamWriter(htmlPath, append: false, new UTF8Encoding(false));
+    });
+
+    /// <summary>Writes the viewer. <paramref name="open"/> is called once the archive was found to be valid.</summary>
+    public static void ExportHtml(string zipPath, Func<TextWriter> open)
     {
         using var zip = ZipFile.OpenRead(zipPath);
         var trace = zip.GetEntry(TraceEntry) ?? throw new InvalidDataException("Missing trace.json.");
@@ -63,16 +71,15 @@ internal static class TraceArchive
             using var doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 256 });
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schemaVersion", out var version)
-                || version.ValueKind != JsonValueKind.String || version.GetString() is not ("1.0" or TraceDocument.SchemaVersion)
+                || version.ValueKind != JsonValueKind.String || !TraceSchema.IsSupported(version.GetString())
                 || !root.TryGetProperty("metadata", out var metadata) || metadata.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("actions", out var actions) || actions.ValueKind != JsonValueKind.Array)
                 throw new InvalidDataException("Unsupported or incomplete trace document.");
         }
         catch (JsonException ex) { throw new InvalidDataException("Invalid trace.json.", ex); }
 
-        var dir = Path.GetDirectoryName(Path.GetFullPath(htmlPath));
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        HtmlViewerGenerator.Write(htmlPath, Encoding.UTF8.GetString(bytes), resources
+        using var output = open();
+        HtmlViewerGenerator.Write(output, Encoding.UTF8.GetString(bytes), resources
             .OrderBy(e => e.FullName, StringComparer.Ordinal)
             .Select(e => (e.FullName, (Func<byte[]>)(() => ReadEntry(e)))));
     }

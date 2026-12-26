@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **View a whole run later:** the new `selenium-trace view <folder>` command (package `TraceViewer.Selenium.Tool`) lists the runs in a folder in your browser, failed tests first, and opens any trace.
+- **Name runs and tests:** `RunId` (or `SELENIUM_TRACE_RUN_ID`) is shared by all traces of a run. `TestId`, or `driver.Trace.SetTestId(...)`, adds an ID of your own next to the test's name.
+- **Changed: `{RunId}` in a save path is now the run's ID,** the same for all its traces. It used to be different for every trace; use `{TraceId}` for that.
+- A test whose trace isn't kept leaves one line in a `.tests.jsonl` file, so you can see what passed. Turn it off with `RecordResults = false`.
+- `metadata.json` also has the IDs, outcome, error and times (trace schema 1.2). Older traces still open.
+- A trace appears in its folder only once it's complete.
 - **Fixed: tracing closed alerts, confirms and prompts** before the test could answer them. The test got `NoAlertPresentException`, and the page got "cancel". Dialogs now stay open, also when they open while the test waits for them. On Chrome and Edge the trace's screenshots no longer go through the driver, which would close a dialog that opens meanwhile.
 - Dialogs are part of the trace: the viewer shows them over the page, and accepting, dismissing and typing are steps. Text typed into a prompt is masked.
 - Trace only a piece of the code: `driver.Trace.Start("name")` and `Stop()`, or `using (driver.Trace.Record("name"))`, with `AutoStart = false`. Each piece is its own trace.

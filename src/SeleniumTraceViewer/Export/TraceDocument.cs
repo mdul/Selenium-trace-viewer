@@ -8,8 +8,6 @@ namespace SeleniumTraceViewer.Export;
 /// <summary>Builds trace.json / metadata.json from a recorded <see cref="TraceContext"/>.</summary>
 internal static class TraceDocument
 {
-    public const string SchemaVersion = "1.1";
-
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
@@ -17,6 +15,8 @@ internal static class TraceDocument
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
+
+    private static readonly JsonSerializerOptions OneLine = new(Json) { WriteIndented = false };
 
     // Snapshots whose DOM is in a file are serialized as this placeholder, then spliced in.
     private const string DomPlaceholder = "__st_dom_file__:";
@@ -52,17 +52,22 @@ internal static class TraceDocument
         output.Write(json[last..]);
     }
 
-    public static string BuildMetadataJson(TraceContext ctx) => ctx.Redactor.ScrubJson(JsonSerializer.Serialize(BuildMetadata(ctx), Json));
+    public static string BuildMetadataJson(TraceContext ctx) => ctx.Redactor.ScrubJson(JsonSerializer.Serialize(BuildMetadata(ctx, null), Json));
+
+    /// <summary>The content of metadata.json on one line, for a test whose trace isn't saved.</summary>
+    public static string BuildRecordLine(TraceContext ctx, string? saveError)
+        => ctx.Redactor.ScrubJson(JsonSerializer.Serialize(BuildMetadata(ctx, saveError), OneLine));
 
     private static object BuildTraceDocument(TraceContext ctx)
     {
         var run = ctx.Run;
         return new
         {
-            schemaVersion = SchemaVersion,
+            schemaVersion = TraceSchema.Version,
             metadata = new
             {
-                run.RunId, run.TestName, run.SuiteName, run.RecordingName, run.FrameworkName,
+                run.RunId, run.TraceId, run.TestId,
+                run.TestName, run.SuiteName, run.RecordingName, run.FrameworkName,
                 run.SeleniumVersion, run.BrowserName, run.BrowserVersion,
                 run.Platform, run.Os, run.MachineName,
                 startedAtUtc = run.StartedAtUtc,
@@ -142,16 +147,27 @@ internal static class TraceDocument
         };
     }
 
-    private static object BuildMetadata(TraceContext ctx)
+    /// <summary>
+    /// What a list of traces needs to show, so it never has to read trace.json: which test and run,
+    /// when, how it went and why it failed.
+    /// </summary>
+    private static object BuildMetadata(TraceContext ctx, string? saveError)
     {
         var run = ctx.Run;
         return new
         {
-            traceSchemaVersion = SchemaVersion,
+            traceSchemaVersion = TraceSchema.Version,
             generator = "Selenium-trace-viewer",
             exportedAt = DateTimeOffset.UtcNow,
-            run.TestName, run.SuiteName, run.BrowserName, run.Platform,
+            run.RunId, run.TraceId, run.TestId,
+            run.TestName, run.SuiteName, run.RecordingName, run.FrameworkName,
+            run.BrowserName, run.BrowserVersion, run.Platform,
             status = run.Status.ToString(),
+            testOutcome = run.TestOutcome.ToString(),
+            errorMessage = ErrorSummary(ctx),
+            saveError,
+            startedAtUtc = run.StartedAtUtc,
+            endedAtUtc = run.EndedAtUtc,
             actionCount = ctx.Actions.Count,
             snapshotCount = ctx.Snapshots.Count,
             screenshotCount = ctx.Screenshots.Count,
@@ -160,5 +176,19 @@ internal static class TraceDocument
             commandCount = ctx.Commands.Count,
             failureCount = ctx.Actions.Count(a => a.Status == TraceStatus.Failed),
         };
+    }
+
+    private const int MaxErrorSummary = 2000;
+
+    private static string? ErrorSummary(TraceContext ctx)
+    {
+        if (ctx.Run.Status != TraceStatus.Failed) return null;
+        var message = ctx.Run.TestErrorMessage;
+        if (string.IsNullOrWhiteSpace(message) && TraceSession.UnrecoveredFailure(ctx.Actions) is { } action)
+            message = $"{action.ErrorType}: {action.ErrorMessage}";
+        if (string.IsNullOrWhiteSpace(message)) return null;
+        // Mask before cutting: half a secret would no longer be recognized.
+        message = ctx.Redactor.Scrub(message!);
+        return message.Length > MaxErrorSummary ? message[..MaxErrorSummary] + "…" : message;
     }
 }

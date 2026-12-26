@@ -57,6 +57,15 @@ public class ConfigurationTests
         => Assert.That(SeleniumTrace.Resolve(null, Env((SeleniumTrace.ModeVariable, value))).Mode, Is.EqualTo(expected));
 
     [Test]
+    public void RunId_FromConfigure_IsOverriddenByTheEnvironment()
+    {
+        SeleniumTrace.Configure(o => o.RunId = "build-41");
+        Assert.That(SeleniumTrace.Resolve(null, Env()).RunId, Is.EqualTo("build-41"));
+        Assert.That(SeleniumTrace.Resolve(null, Env((SeleniumTrace.RunIdVariable, "nightly"))).RunId, Is.EqualTo("nightly"));
+        Assert.That(SeleniumTrace.Resolve(null, Env((SeleniumTrace.RunIdVariable, " "))).RunId, Is.EqualTo("build-41"), "blank is not set");
+    }
+
+    [Test]
     public void InvalidVariable_FailsWithAClearMessage()
     {
         var ex = Assert.Throws<InvalidOperationException>(() => SeleniumTrace.Resolve(null, Env((SeleniumTrace.DetailVariable, "medium"))));
@@ -109,7 +118,7 @@ public class StorageTests
 
     private static TraceInfo Info(string test = "Logs in", string cls = "LoginTests", bool failed = false) => new()
     {
-        TestName = test, ClassName = cls, Failed = failed, Browser = "chrome", RunId = "run-1",
+        TestName = test, ClassName = cls, Failed = failed, Browser = "chrome", RunId = "run-1", TraceId = "trace-1",
         StartedAt = new DateTimeOffset(2026, 12, 19, 14, 5, 9, TimeSpan.Zero),
     };
 
@@ -119,6 +128,15 @@ public class StorageTests
         var local = new DateTimeOffset(2026, 12, 19, 14, 5, 9, TimeSpan.Zero).ToLocalTime();
         var expanded = PathTemplate.Expand("t/{date}/{ClassName}/{TESTNAME}-{Outcome}-{Browser}-{Nope}", Info(failed: true));
         Assert.That(expanded, Is.EqualTo($"t/{local:yyyy-MM-dd}/LoginTests/Logs in-Failed-chrome-{{Nope}}"));
+    }
+
+    [Test]
+    public void Template_ExpandsTheIds_AndFallsBackToTheTestName()
+    {
+        var info = Info();
+        Assert.That(PathTemplate.Expand("{RunId}/{TestId}/{TraceId}", info), Is.EqualTo("run-1/Logs in/trace-1"));
+        info.TestId = "TC/1042";
+        Assert.That(PathTemplate.Expand("{RunId}/{TestId}", info), Is.EqualTo("run-1/TC_1042"));
     }
 
     [Test]
@@ -144,8 +162,38 @@ public class StorageTests
             Assert.That(second.TraceLocation, Is.EqualTo(Path.Combine(_dir, "LoginTests", "LoginTests.Logs in-2.trace.zip")));
             Assert.That(first.ViewerLocation, Is.Null);
             Assert.That(File.ReadAllText(second.TraceLocation), Is.EqualTo("zip"));
+            Assert.That(Directory.GetFiles(Path.Combine(_dir, "LoginTests")), Has.Length.EqualTo(2), "no temporary files are left");
         }
         finally { File.Delete(src); }
+    }
+
+    [Test]
+    public async Task Save_WithViewer_NumbersTheTraceAndViewerAlike()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "T.html"), "someone else's file");
+        var src = Path.Combine(_dir, "src.bin");
+        File.WriteAllText(src, "content");
+        var stored = await new FileSystemTraceStorage(_dir).SaveAsync(new TraceArtifact(Info(), "T", src, htmlPath: src));
+
+        Assert.That(stored.TraceLocation, Is.EqualTo(Path.Combine(_dir, "T-2.trace.zip")));
+        Assert.That(stored.ViewerLocation, Is.EqualTo(Path.Combine(_dir, "T-2.html")));
+        Assert.That(File.ReadAllText(stored.ViewerLocation!), Is.EqualTo("content"));
+        Assert.That(File.ReadAllText(Path.Combine(_dir, "T.html")), Is.EqualTo("someone else's file"));
+    }
+
+    [Test]
+    public void Save_InParallel_NeverSharesAName()
+    {
+        Directory.CreateDirectory(_dir);
+        var src = Path.Combine(_dir, "src.bin");
+        File.WriteAllText(src, "content");
+        var storage = new FileSystemTraceStorage(Path.Combine(_dir, "out"));
+        var saved = new System.Collections.Concurrent.ConcurrentBag<string>();
+        Parallel.For(0, 40, _ => saved.Add(storage.SaveAsync(new TraceArtifact(Info(), "T", src, null)).Result.TraceLocation));
+
+        Assert.That(saved.Distinct().Count(), Is.EqualTo(40));
+        Assert.That(Directory.GetFiles(Path.Combine(_dir, "out")), Has.Length.EqualTo(40));
     }
 
     [Test]

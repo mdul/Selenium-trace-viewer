@@ -78,6 +78,47 @@ using (driver.Trace.Record("cancel order"))   // the same, and also stops when t
 - `Start()` throws when the driver is already recording. To leave a part out of a normal recording, call `Stop()` before it and `Start()` after it. That gives two traces.
 - If your variable is an `IWebDriver`, use `((TracedDriver)driver).Trace`.
 
+### Record now, look later
+
+Recording and viewing are separate. Let a run save its traces, for example overnight, and look at them whenever you like. The site and the browser driver aren't needed any more.
+
+**1. Record.** Give the run a name and a folder:
+
+```powershell
+$env:SELENIUM_TRACE_RUN_ID = "nightly-$(Get-Date -Format yyyy-MM-dd)"
+$env:SELENIUM_TRACE_DIR    = "D:\traces\{RunId}\{Browser}"
+dotnet test
+```
+
+**2. Look.** Install the `selenium-trace` tool once (it needs the .NET 10 SDK), then point it at the folder:
+
+```bash
+dotnet tool install --global TraceViewer.Selenium.Tool --prerelease
+selenium-trace view D:\traces
+```
+
+Your browser lists the runs, with failed tests first. Filter by status, search by test ID, name or error, and click a test to open its trace. **Refresh** picks up tests that finished since. The page is served on your computer only. `selenium-trace --help` lists the options.
+
+By default only failed tests keep a trace. Every other test leaves one line in a `.tests.jsonl` file in the same folder, so the list also shows what passed. A test that isn't listed didn't use a traced browser, or its process was killed. Set `RecordResults = false` to leave the lines out.
+
+#### IDs
+
+| ID | Identifies | Set it with | If you don't |
+|---|---|---|---|
+| **Run ID** | everything recorded in one run | `SELENIUM_TRACE_RUN_ID` or `o.RunId` | one is generated for each process |
+| **Test ID** | a test, by a name of your own: a test case number, a parameter | `o.TestId` or `driver.Trace.SetTestId(...)` | the test's name is all there is |
+| **Trace ID** | one trace | always generated | |
+
+```csharp
+using var driver = new ChromeDriver().WithTracing(o => o.TestId = "TC-1042");
+driver.Trace.SetTestId(orderNumber);   // or later, once you know it
+```
+
+- The test ID is shown next to the test's name and starts the file name: `TC-1042.ShopTests.BuysTea.trace.zip`. It doesn't have to be unique: running the same ID twice gives two traces.
+- On a driver shared by several tests, `SetTestId` applies to the current test only.
+- **Set the run ID yourself when a run has several test projects.** Each is its own process and would generate its own.
+- Known secrets are masked in test IDs, as in test names. Run IDs are kept as you wrote them.
+
 ### Settings
 
 Set the defaults with `SeleniumTrace.Configure(...)`. Override them for one driver with `.WithTracing(o => ...)`. Environment variables override both, so CI can change behaviour without code changes.
@@ -90,6 +131,8 @@ Set the defaults with `SeleniumTrace.Configure(...)`. Override them for one driv
 | `SaveTo(path)` | `selenium-traces` | `SELENIUM_TRACE_DIR` |
 | `ExportHtml` | `false` | |
 | `TestName`, `ClassName` | from the calling test method | |
+| `RunId`, `TestId` (see [IDs](#ids)) | generated, none | `SELENIUM_TRACE_RUN_ID` for `RunId` |
+| `RecordResults` (one line for each test that keeps no trace) | `true` | |
 | `CaptureScreenshots`, `CaptureDomSnapshots`, `CaptureConsole`, `CaptureNetwork` | `true` | |
 | `PrintLocation` (print the saved path) | `true` | |
 | `SourceRoot` (source paths are stored relative to it) | the nearest folder with `.git`, a `.sln` or a `.slnx` | |
@@ -138,9 +181,11 @@ o.SaveTo(info => info.Failed ? "traces/failed" : "traces/passed");   // a functi
 o.UseStorage(new MyStorage());                            // anything else: implement ITraceStorage
 ```
 
-- Template tokens: `{TestName}`, `{ClassName}`, `{Outcome}`, `{Date}`, `{Time}`, `{RunId}` and `{Browser}`.
+- Template tokens: `{TestName}`, `{ClassName}`, `{TestId}`, `{Outcome}`, `{Date}`, `{Time}`, `{RunId}`, `{TraceId}` and `{Browser}`.
+- `{Date}` and `{Time}` are when that trace started, so a run that passes midnight is split over two dates. Use `{RunId}` to keep a run together.
 - Relative paths resolve against the test's working directory.
 - Existing files are never overwritten: `-2`, `-3`, … is appended instead.
+- A trace appears in the folder once it's complete, so you can open traces while the run goes on.
 - `driver.Trace.Result` tells you where the trace went.
 - A failure while saving never fails the test. It's printed, and `driver.Trace.SaveError` is set.
 
@@ -149,7 +194,8 @@ o.UseStorage(new MyStorage());                            // anything else: impl
 ### Opening a trace
 
 - With `ExportHtml = true`, open the `.html` file. The viewer embeds captured resources and leaves unavailable assets blank. This can affect layout on pages with missing images, styles or fonts.
-- Convert a saved trace later with `TraceViewer.ExportHtml("path/to/X.trace.zip")`. Use trusted traces only. ZIP import accepts schema 1.0 and 1.1 and limits uncompressed data to 128 MiB for `trace.json`, 64 MiB per other entry and 512 MiB total.
+- For a folder of traces, or a ZIP, use [`selenium-trace view`](#record-now-look-later).
+- Convert a saved trace later with `TraceViewer.ExportHtml("path/to/X.trace.zip")`. Use trusted traces only. ZIP import accepts schema 1.0 to 1.2 and limits uncompressed data to 128 MiB for `trace.json`, 64 MiB per other entry and 512 MiB total.
 
 ### Compatibility
 
@@ -284,8 +330,12 @@ To deep-link to an action, add its ID to the URL: `trace.html#call-0007`, or `tr
 
 `X.trace.zip` contains, at its root:
 - `trace.json`: the trace, with `schemaVersion` set.
-- `metadata.json`: a summary and counts.
+- `metadata.json`: a summary: IDs, test, browser, times, outcome, error and counts.
 - `resources/`: screenshots and captured response bodies.
+
+Each line of a `.tests.jsonl` file is the `metadata.json` of a test whose trace wasn't kept.
+
+Before schema 1.2, `runId` was different for every trace; that's now `traceId`.
 
 ## How it works
 
@@ -303,6 +353,7 @@ To deep-link to an action, add its ID to the URL: `trace.html#call-0007`, or `tr
 ```
 src/SeleniumTraceViewer             the package: tracing, trace file, HTML viewer (Export/Viewer/*)
 src/SeleniumTraceViewer.NUnit       TraceViewer.Selenium.NUnit (also .MSTest, .Xunit): test framework integration
+src/SeleniumTraceViewer.Tool        TraceViewer.Selenium.Tool: the selenium-trace command
 benchmarks/                         overhead measurements (docs/performance.md)
 tests/SeleniumTraceViewer.Tests     unit tests, offline browser tests (Pages/), live demo test
 tests/PackageSmoke                  clean installs, README, viewer, outcomes and attachments
@@ -322,7 +373,8 @@ dotnet test tests/SeleniumTraceViewer.Tests --filter "Category=Unit|Category=Off
 dotnet test tests/SeleniumTraceViewer.Tests -f net48 --filter "Category!=Live"   # one target only
 dotnet test tests/SeleniumTraceViewer.Tests --filter "Category=Live"   # seleniumbase.io + google.com
 dotnet test tests/SeleniumTraceViewer.Tests -p:SeleniumVersion=4.55.0 --filter "Category!=Live"
-for p in SeleniumTraceViewer SeleniumTraceViewer.NUnit SeleniumTraceViewer.MSTest SeleniumTraceViewer.Xunit; do dotnet pack src/$p -c Release -o out; done   # the four .nupkg files
+for p in SeleniumTraceViewer SeleniumTraceViewer.NUnit SeleniumTraceViewer.MSTest SeleniumTraceViewer.Xunit SeleniumTraceViewer.Tool; do dotnet pack src/$p -c Release -o out; done   # the five .nupkg files
+dotnet run --project src/SeleniumTraceViewer.Tool -- view samples/traces   # the tool, without installing it
 pwsh -NoProfile -File tests/PackageSmoke/Test-Packages.ps1 -Feed out   # use a clean output folder
 dotnet run -c Release --project benchmarks/SeleniumTraceViewer.Benchmarks   # overhead measurements
 ```

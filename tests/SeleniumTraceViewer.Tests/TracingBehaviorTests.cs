@@ -27,7 +27,9 @@ public class TracingBehaviorTests
         configure?.Invoke(o);
     });
 
-    private string[] SavedFiles() => Directory.Exists(_dir) ? Directory.GetFiles(_dir).Select(f => Path.GetFileName(f)!).ToArray() : [];
+    // Without the one-line records of tests that kept no trace: FrameworkAdapterTests covers those.
+    private string[] SavedFiles() => Directory.Exists(_dir)
+        ? Directory.GetFiles(_dir).Select(f => Path.GetFileName(f)!).Where(f => !f.EndsWith(FileSystemTraceStorage.RecordsExtension)).ToArray() : [];
 
     // ── Retention ──────────────────────────────────────────────────────────
 

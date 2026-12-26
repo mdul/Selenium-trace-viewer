@@ -33,6 +33,12 @@
     <ProjectReference Include="..\..\src\SeleniumTraceViewer.NUnit\SeleniumTraceViewer.NUnit.csproj" />
   </ItemGroup>
 
+  <!-- The selenium-trace tool runs on .NET 10 only; its tests are in ToolTests.cs. The alias keeps the
+       export code that's compiled into both assemblies apart. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <ProjectReference Include="..\..\src\SeleniumTraceViewer.Tool\SeleniumTraceViewer.Tool.csproj" Aliases="tool" />
+  </ItemGroup>
+
   <Import Project="..\..\src\SeleniumTraceViewer.NUnit\buildTransitive\TraceViewer.Selenium.NUnit.targets" />
 
 </Project>

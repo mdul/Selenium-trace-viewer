@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-preview.3 - 2026-12-26
 
 - **View a whole run later:** the new `selenium-trace view <folder>` command (package `TraceViewer.Selenium.Tool`) lists the runs in a folder in your browser, failed tests first, and opens any trace.
 - **Name runs and tests:** `RunId` (or `SELENIUM_TRACE_RUN_ID`) is shared by all traces of a run. `TestId`, or `driver.Trace.SetTestId(...)`, adds an ID of your own next to the test's name.

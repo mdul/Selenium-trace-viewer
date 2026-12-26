@@ -9,6 +9,9 @@ internal sealed record TraceEntry
     /// <summary>Identifies the trace in the page's links. Null when there's nothing to open.</summary>
     public string? Key { get; init; }
 
+    /// <summary>Unique for each trace, so a copy of a trace has the same one. Empty if unknown.</summary>
+    public string TraceId { get; init; } = "";
+
     /// <summary>The run's ID. Null for traces from before runs had one: those are grouped by folder.</summary>
     public string? RunId { get; init; }
     public string Folder { get; init; } = "";
@@ -33,9 +36,11 @@ internal sealed record TraceEntry
         var error = Text(m, "errorMessage") ?? Text(m, "testErrorMessage");
         if (Text(m, "saveError") is { } saveError)
             error = $"The trace could not be saved: {saveError}" + (error == null ? "" : $"\n{error}");
+        var sharedRunId = TraceSchema.HasSharedRunId(schemaVersion);
         return new TraceEntry
         {
-            RunId = TraceSchema.HasSharedRunId(schemaVersion) && Text(m, "runId") is { Length: > 0 } run ? run : null,
+            TraceId = Text(m, sharedRunId ? "traceId" : "runId") ?? "", // until 1.2, runId was the trace's own
+            RunId = sharedRunId && Text(m, "runId") is { Length: > 0 } run ? run : null,
             TestId = Text(m, "testId") ?? "",
             TestName = Text(m, "testName") ?? "",
             ClassName = Text(m, "suiteName") ?? "",

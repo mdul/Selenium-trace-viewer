@@ -16,6 +16,7 @@ internal sealed class ViewServer : IDisposable
 
     private readonly HttpListener _listener;
     private readonly TraceIndex _index;
+    private volatile bool _stopped;
 
     public Uri Address { get; }
 
@@ -54,11 +55,8 @@ internal sealed class ViewServer : IDisposable
         {
             HttpListenerContext context;
             try { context = await _listener.GetContextAsync(); }
-            catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
-            {
-                if (!_listener.IsListening) return;
-                throw;
-            }
+            // Not IsListening: that can still be true when closing the listener ends the wait.
+            catch (Exception ex) when (_stopped && ex is (HttpListenerException or ObjectDisposedException or InvalidOperationException)) { return; }
             _ = Task.Run(() => Handle(context));
         }
     }
@@ -141,5 +139,9 @@ internal sealed class ViewServer : IDisposable
         return reader.ReadToEnd();
     }
 
-    public void Dispose() => _listener.Close();
+    public void Dispose()
+    {
+        _stopped = true;
+        _listener.Close();
+    }
 }

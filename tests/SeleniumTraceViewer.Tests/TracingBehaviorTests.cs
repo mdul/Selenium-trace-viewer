@@ -171,8 +171,8 @@ public class TracingBehaviorTests
     public void WaitPolling_CapturesFirstFailureOnly_AndDoesNotRetainPassingRun()
     {
         var driver = Start();
-        driver.Navigate().GoToUrl("data:text/html,<div id='host'></div><script>setTimeout(function(){document.getElementById('host').innerHTML=\"<b id='late'>late</b>\"},1200)</script>");
-        var wait = new WebDriverWait(driver, TimeSpan.FromSeconds(5)) { PollingInterval = TimeSpan.FromMilliseconds(200) };
+        driver.Navigate().GoToUrl("data:text/html,<div id='host'></div><script>setTimeout(function(){document.getElementById('host').innerHTML=\"<b id='late'>late</b>\"},4000)</script>"); // time for two polls on a slow machine
+        var wait = new WebDriverWait(driver, TimeSpan.FromSeconds(15)) { PollingInterval = TimeSpan.FromMilliseconds(200) };
         wait.Until(d => d.FindElement(By.Id("late")));
         driver.Quit();
 

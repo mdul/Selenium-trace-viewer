@@ -75,6 +75,20 @@ public class ToolTests
 
     [Test]
     [Category("Unit")]
+    public void Scan_CopiedTrace_IsListedOnce()
+    {
+        // As "dotnet test --logger trx" does with attachments.
+        var trace = Zip("chrome/a.trace.zip", Meta("New", "Failed"));
+        var old = Zip("chrome/b.trace.zip", """{"traceSchemaVersion":"1.1"}""",
+            """{"schemaVersion":"1.1","metadata":{"runId":"run-1","testName":"Old"},"actions":[]}""");
+        var copies = Directory.CreateDirectory(Path.Combine(_dir, "results", "In", "machine")).FullName;
+        foreach (var file in new[] { trace, old }) File.Copy(file, Path.Combine(copies, Path.GetFileName(file)));
+
+        Assert.That(new TraceIndex([_dir]).Scan().Select(t => (t.TestName, t.Folder)), Is.EquivalentTo(new[] { ("New", "chrome"), ("Old", "chrome") }));
+    }
+
+    [Test]
+    [Category("Unit")]
     public void Scan_DamagedFile_IsListedAndDoesNotHideTheOthers()
     {
         File.WriteAllText(Path.Combine(_dir, "broken.trace.zip"), "not a zip");

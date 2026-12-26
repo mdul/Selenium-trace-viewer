@@ -43,7 +43,12 @@ internal sealed class TraceIndex(IReadOnlyList<string> paths)
 
         var entries = found.AsParallel().AsOrdered().SelectMany(f => Read(f.File, f.Root)).ToList();
         _files = found.Where(f => !IsRecords(f.File)).ToDictionary(f => KeyFor(f.File), f => f.File);
-        return entries;
+
+        // Test runners copy attached traces to their results folder. List each trace once.
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        return entries.OrderBy(e => e.Key == null).ThenBy(e => e.File.Length).ThenBy(e => e.File, StringComparer.Ordinal)
+            .Where(e => e.TraceId.Length == 0 || listed.Add(e.TraceId))
+            .ToList();
     }
 
     private static bool IsRecords(string file) => file.EndsWith(".tests.jsonl", StringComparison.OrdinalIgnoreCase);

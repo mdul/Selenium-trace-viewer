@@ -50,52 +50,74 @@ public sealed class FileSystemTraceStorage : ITraceStorage
 
         // Write under a temporary name first: a trace that shows up in the folder is complete, also
         // when someone looks at the folder during the run or the process is killed while saving.
-        var partial = Path.Combine(dir, "." + Guid.NewGuid().ToString("N")[..12]);
-        var partialTrace = partial + ".zip.partial";
-        var partialViewer = partial + ".html.partial";
+        var (basePath, target) = Reserve(dir, artifact.Name, artifact.HasViewer);
+        var partialTrace = PartialPath(basePath, TraceExtension);
+        var partialViewer = PartialPath(basePath, ViewerExtension);
+        var saved = false;
         try
         {
+            using (target)
             using (var source = artifact.OpenTrace())
-                CopyTo(source, partialTrace);
-            using (var viewer = artifact.OpenViewer())
-                if (viewer != null) CopyTo(viewer, partialViewer);
+                source.CopyTo(target);
 
-            var basePath = MoveToUniqueName(partialTrace, dir, artifact.Name, artifact.HasViewer);
             string? viewerPath = null;
-            if (artifact.HasViewer)
+            using (var viewer = artifact.OpenViewer())
             {
-                viewerPath = basePath + ViewerExtension;
-                File.Move(partialViewer, viewerPath);
+                if (viewer != null)
+                {
+                    viewerPath = basePath + ViewerExtension;
+                    using var file = new FileStream(partialViewer, FileMode.Create, FileAccess.Write);
+                    viewer.CopyTo(file);
+                }
             }
+
+            // From here on the trace itself keeps the name taken.
+            File.Move(partialTrace, basePath + TraceExtension);
+            saved = true;
+            if (viewerPath != null) File.Move(partialViewer, viewerPath);
             return Task.FromResult(new StoredTrace(basePath + TraceExtension, viewerPath));
         }
-        finally
+        catch
         {
-            // Nothing left to delete after a successful save.
-            File.Delete(partialTrace);
             File.Delete(partialViewer);
+            if (!saved) File.Delete(partialTrace);
+            throw;
         }
     }
 
-    private static void CopyTo(Stream source, string path)
-    {
-        using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
-        source.CopyTo(target);
-    }
+    private static string PartialPath(string basePath, string extension)
+        => Path.Combine(Path.GetDirectoryName(basePath)!, "." + Path.GetFileName(basePath) + extension + ".partial");
 
-    /// <summary>Takes the first free name. A move never overwrites, so parallel tests never share one.</summary>
-    private static string MoveToUniqueName(string trace, string dir, string name, bool withViewer)
+    /// <summary>
+    /// Takes the first free name by creating its temporary file, which only one of several parallel
+    /// tests or processes can do. Moving to a free name isn't enough: on Linux and macOS a move can
+    /// replace a file that another test has just put there.
+    /// </summary>
+    private static (string BasePath, FileStream Target) Reserve(string dir, string name, bool withViewer)
     {
+        var retries = 50;
         for (var i = 1; ; i++)
         {
             var basePath = Path.Combine(dir, i == 1 ? name : $"{name}-{i}");
-            if (File.Exists(basePath + TraceExtension) || (withViewer && File.Exists(basePath + ViewerExtension))) continue;
-            try
+            var partial = PartialPath(basePath, TraceExtension);
+            bool Taken() => File.Exists(basePath + TraceExtension) || (withViewer && File.Exists(basePath + ViewerExtension));
+            if (Taken()) continue;
+
+            FileStream target;
+            try { target = new FileStream(partial, FileMode.CreateNew, FileAccess.Write); }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && (File.Exists(partial) || Taken())) { continue; }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && retries-- > 0)
             {
-                File.Move(trace, basePath + TraceExtension);
-                return basePath;
+                // Windows refuses a name for a moment while another test's file is moved or deleted.
+                Thread.Sleep(10);
+                i--;
+                continue;
             }
-            catch (IOException) when (File.Exists(basePath + TraceExtension)) { }
+            if (!Taken()) return (basePath, target);
+
+            // Another test finished saving under this name between the two checks.
+            target.Dispose();
+            File.Delete(partial);
         }
     }
 

@@ -69,6 +69,7 @@ public class ViewerTests
         listener.Prefixes.Add(url);
         listener.Start();
         var requests = 0;
+        var stopping = false; // IsListening can still be true when stopping ends the wait
         var serve = Task.Run(async () =>
         {
             try
@@ -84,8 +85,7 @@ public class ViewerTests
                     response.OutputStream.Write(bytes, 0, bytes.Length);
                 }
             }
-            catch (HttpListenerException) when (!listener.IsListening) { }
-            catch (ObjectDisposedException) when (!listener.IsListening) { }
+            catch (Exception ex) when (Volatile.Read(ref stopping) && ex is (HttpListenerException or ObjectDisposedException or InvalidOperationException)) { }
         });
         try
         {
@@ -111,6 +111,7 @@ public class ViewerTests
         }
         finally
         {
+            Volatile.Write(ref stopping, true);
             listener.Stop();
             await serve;
         }

@@ -45,7 +45,7 @@ For normal test runs, use `new ChromeDriver().WithTracing()`. The default `Retai
 
 To trace only a piece of the code, set `o.AutoStart = false` and put `driver.Trace.Start("checkout")` and `driver.Trace.Stop()` around it. [More about pieces](https://github.com/mdul/Selenium-trace-viewer#trace-only-a-piece-of-the-code).
 
-To open a ZIP later, use `TraceViewer.ExportHtml("path/to/test.trace.zip")`. Captured resources are embedded in the viewer.
+To open a ZIP or a whole folder of traces later, for example after a nightly run, use the [`selenium-trace` tool](https://github.com/mdul/Selenium-trace-viewer#record-now-look-later). `TraceViewer.ExportHtml("path/to/test.trace.zip")` does it from code. Captured resources are embedded in the viewer.
 
 **Treat traces as sensitive.** Screenshots and binary resources can contain private information. Use synthetic data, configure `o.Redact(...)` for known secrets and review artifacts before sharing.
 

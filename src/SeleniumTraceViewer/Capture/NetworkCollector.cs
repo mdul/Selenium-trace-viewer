@@ -31,6 +31,7 @@ internal class NetworkCollector
     private readonly ConcurrentDictionary<string, byte> _attachedTargets = new();
     private CdpConnection? _cdp;
     private bool _unavailable;
+    private bool _capture;
 
     private class Pending
     {
@@ -44,15 +45,26 @@ internal class NetworkCollector
     /// <summary>True when events come over the DevTools connection rather than the performance log.</summary>
     public bool Connected => _cdp != null;
 
+    /// <summary>
+    /// Events and bodies are read with WebDriver commands. Some of those close an open JavaScript
+    /// dialog; the DevTools connection doesn't.
+    /// </summary>
+    public bool UsesDriver => _cdp == null && !_unavailable;
+
+    /// <summary>The same connection, for what must not disturb an open dialog.</summary>
+    public DevToolsTabs Tabs { get; } = new();
+
     /// <summary>Tests only: skip the DevTools connection to exercise the performance-log fallback.</summary>
     internal static bool UseDevTools { get; set; } = true;
 
     /// <summary>
     /// Connects to Chrome/Edge's DevTools endpoint, attaches to every tab (and to tabs opened later)
     /// and enables the Network domain there. Other browsers, and failures, fall back to the performance log.
+    /// Without <paramref name="capture"/> it only watches for dialogs.
     /// </summary>
-    public void Start(IWebDriver driver)
+    public void Start(IWebDriver driver, bool capture = true)
     {
+        _capture = capture;
         if (!UseDevTools || !IsChromium(driver) || (driver as IHasCapabilities)?.Capabilities is not { } caps) return;
         var cdp = CdpConnection.TryConnect(caps);
         if (cdp == null) return;
@@ -83,7 +95,8 @@ internal class NetworkCollector
             var result = await cdp.SendAsync("Target.attachToTarget",
                 new JsonObject { ["targetId"] = targetId, ["flatten"] = true }).ConfigureAwait(false);
             var session = result.GetProperty("sessionId").GetString();
-            await cdp.SendAsync("Network.enable", new JsonObject(), session).ConfigureAwait(false);
+            if (_capture) await cdp.SendAsync("Network.enable", new JsonObject(), session).ConfigureAwait(false);
+            if (session != null) await Tabs.AddAsync(cdp, targetId, session).ConfigureAwait(false);
         });
         // At start-up the first page must be ready before the first action; later tabs are attached
         // from the receive thread, which must not block on its own replies.
@@ -96,6 +109,7 @@ internal class NetworkCollector
         var cdp = Interlocked.Exchange(ref _cdp, null);
         if (cdp == null) return;
         cdp.EventReceived -= OnEvent;
+        Tabs.Clear();
         cdp.Dispose();
     }
 
@@ -108,6 +122,8 @@ internal class NetworkCollector
                 Attach(info.GetProperty("targetId").GetString()!, wait: false);
             return;
         }
+        if (method == "Target.targetDestroyed") Tabs.Remove(p.GetProperty("targetId").GetString()!);
+        Tabs.OnEvent(method, session);
         if (method.StartsWith("Network.")) _events.Enqueue((method, p, session));
     }
 

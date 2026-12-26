@@ -11,11 +11,8 @@ namespace SeleniumTraceViewer.Export;
 internal static class HtmlViewerGenerator
 {
     /// <summary>Writes the viewer for a trace that's in memory (e.g. read back from a zip).</summary>
-    public static void Write(string htmlPath, string traceJson, IEnumerable<(string Key, Func<byte[]> Bytes)> resources)
-    {
-        using var writer = new StreamWriter(htmlPath, append: false, new UTF8Encoding(false));
-        WriteTo(writer, w => w.Write(EscapeForScript(traceJson)), resources);
-    }
+    public static void Write(TextWriter output, string traceJson, IEnumerable<(string Key, Func<byte[]> Bytes)> resources)
+        => WriteTo(output, w => w.Write(EscapeForScript(traceJson)), resources);
 
     /// <summary>
     /// Writes the viewer from files: trace.json is copied through in chunks and resources are

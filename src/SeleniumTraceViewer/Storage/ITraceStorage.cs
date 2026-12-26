@@ -42,7 +42,12 @@ public sealed class TraceInfo
     /// <summary>True when the test failed, or (outcome unknown) a Selenium action failed for good.</summary>
     public bool Failed { get; internal set; }
     public DateTimeOffset StartedAt { get; internal set; }
+    /// <summary>The test run, shared by all its traces (see <see cref="TraceOptions.RunId"/>).</summary>
     public string RunId { get; internal set; } = "";
+    /// <summary>Unique for every trace.</summary>
+    public string TraceId { get; internal set; } = "";
+    /// <summary>The caller's own ID for the test (see <see cref="TraceOptions.TestId"/>), or empty.</summary>
+    public string TestId { get; internal set; } = "";
     public string Browser { get; internal set; } = "";
 }
 

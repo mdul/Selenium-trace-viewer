@@ -57,8 +57,9 @@ public class TracedTargetLocator : ITargetLocator
     public IAlert Alert()
     {
         using var scope = _driver.CreateScope("Switch to alert", "SwitchTo.Alert", null);
+        scope.LeavesPageAlone = true;
         scope.CaptureBeforeArtifacts();
-        try { var a = _inner.Alert(); scope.Complete(); return a; }
+        try { var a = _inner.Alert(); scope.Complete(); return new TracedAlert(a, _driver); }
         catch (Exception ex) { scope.Fail(ex); throw; }
     }
 

@@ -17,6 +17,12 @@ public static class SeleniumTrace
     /// </summary>
     public const string DirectoryVariable = "SELENIUM_TRACE_DIR";
 
+    /// <summary>Names the test run. Overrides <see cref="TraceOptions.RunId"/>.</summary>
+    public const string RunIdVariable = "SELENIUM_TRACE_RUN_ID";
+
+    /// <summary>The run ID when none is set: the same for every trace of this process.</summary>
+    internal static readonly string GeneratedRunId = Capture.IdGenerator.NewRunId();
+
     private static readonly object Gate = new();
     private static TraceOptions _defaults = new();
 

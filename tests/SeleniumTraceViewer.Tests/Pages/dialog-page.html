@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Dialog Demo Page</title>
+<style>
+body { font-family: sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; }
+button { padding: 8px 16px; background: #0066cc; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 8px; }
+#result { margin-top: 20px; }
+</style>
+</head>
+<body>
+<h1>Your orders</h1>
+<p id="order">Order 1042: 2 × Tomatoes</p>
+<button id="btn-alert">Show status</button>
+<button id="btn-confirm">Delete order</button>
+<button id="btn-prompt">Rename order</button>
+<button id="btn-late">Delete after a moment</button>
+<button id="btn-busy">Delete after some work</button>
+<button id="btn-two">Delete, then alert</button>
+<input id="note" aria-label="Note">
+<p id="result">Nothing happened yet</p>
+<script>
+  const show = text => { document.getElementById('result').textContent = text; };
+  const on = (id, action) => document.getElementById(id).addEventListener('click', action);
+  on('btn-alert', () => { console.log('before the alert'); alert('Your order is on its way'); show('alert closed'); });
+  on('btn-confirm', () => { show(confirm('Delete this order?') ? 'Order deleted' : 'Order kept'); });
+  on('btn-late', () => { setTimeout(() => show(confirm('Delete this order?') ? 'Order deleted' : 'Order kept'), 700); });
+  on('btn-busy', () => { setTimeout(() => {
+    for (const end = performance.now() + 600; performance.now() < end;);
+    show(confirm('Delete this order?') ? 'Order deleted' : 'Order kept');
+  }); });
+  on('btn-prompt', () => { show('New name: ' + prompt('New name for the order?')); });
+  on('btn-two', () => { if (confirm('Delete this order?')) { alert('Order deleted'); show('both closed'); } else show('Order kept'); });
+</script>
+</body>
+</html>

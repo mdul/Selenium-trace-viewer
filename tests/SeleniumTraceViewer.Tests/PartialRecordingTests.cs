@@ -52,8 +52,9 @@ public class PartialRecordingTests
             configure?.Invoke(o);
         });
 
+    // Without the one-line records of pieces that kept no trace: FrameworkAdapterTests covers those.
     private string[] SavedFiles() => Directory.Exists(_dir)
-        ? Directory.GetFiles(_dir).Select(f => Path.GetFileName(f)!).OrderBy(f => f, StringComparer.Ordinal).ToArray() : [];
+        ? Directory.GetFiles(_dir).Select(f => Path.GetFileName(f)!).Where(f => !f.EndsWith(FileSystemTraceStorage.RecordsExtension)).OrderBy(f => f, StringComparer.Ordinal).ToArray() : [];
 
     private static string TraceJson(StoredTrace trace)
     {

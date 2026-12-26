@@ -50,6 +50,12 @@ internal class ConsoleCollector
     private string? _newDocumentScript;
 
     /// <summary>
+    /// Messages logged before this time (wall clock, ms) are dropped. For a recording that starts
+    /// while a dialog is open, when <see cref="Discard"/> can't run.
+    /// </summary>
+    public double IgnoreBefore { get; set; }
+
+    /// <summary>
     /// Installs the hook on the current page if it isn't there yet. Skipped where
     /// <see cref="HooksNewDocuments"/>: there every page already has it, or gets it at the next read.
     /// </summary>
@@ -67,6 +73,7 @@ internal class ConsoleCollector
     /// </summary>
     public bool InstallOnNewDocuments(IWebDriver driver)
     {
+        if (HooksNewDocuments) return true; // left in place by an earlier recording
         if (driver is not OpenQA.Selenium.Chromium.ChromiumDriver chromium) return false;
         try
         {
@@ -115,12 +122,14 @@ internal class ConsoleCollector
 
             foreach (var item in items)
             {
+                var time = item.TryGetProperty("t", out var t) ? t.GetDouble() : Clock.WallTimeMs();
+                if (time < IgnoreBefore) continue;
                 var msg = new TraceConsoleMessage
                 {
                     MessageId = ctx.Ids.NextConsoleId(),
                     PageId = pageId,
                     ActionId = actionId,
-                    Timestamp = item.TryGetProperty("t", out var t) ? t.GetDouble() : Clock.WallTimeMs(),
+                    Timestamp = time,
                     Text = item.TryGetProperty("m", out var m) ? m.GetString() ?? "" : "",
                     Level = ParseLevel(item.TryGetProperty("l", out var l) ? l.GetString() : null),
                     Url = item.TryGetProperty("url", out var u) ? u.GetString() : null,

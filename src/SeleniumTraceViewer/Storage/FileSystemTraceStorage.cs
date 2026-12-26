@@ -12,6 +12,8 @@ public sealed class FileSystemTraceStorage : ITraceStorage
 {
     public const string TraceExtension = ".trace.zip";
     public const string ViewerExtension = ".html";
+    /// <summary>One JSON line per test whose trace wasn't kept (see <see cref="TraceOptions.RecordResults"/>).</summary>
+    public const string RecordsExtension = ".tests.jsonl";
 
     private readonly string? _template;
     private readonly Func<TraceInfo, string>? _resolve;
@@ -46,37 +48,92 @@ public sealed class FileSystemTraceStorage : ITraceStorage
         var dir = ResolveDirectory(artifact.Info);
         Directory.CreateDirectory(dir);
 
-        // Reserve the trace file name atomically so parallel tests never share one.
-        var (basePath, traceStream) = CreateUnique(dir, artifact.Name, artifact.HasViewer);
-        using (traceStream)
-        using (var source = artifact.OpenTrace())
-            source.CopyTo(traceStream);
-
-        string? viewerPath = null;
-        using (var viewer = artifact.OpenViewer())
+        // Write under a temporary name first: a trace that shows up in the folder is complete, also
+        // when someone looks at the folder during the run or the process is killed while saving.
+        var (basePath, target) = Reserve(dir, artifact.Name, artifact.HasViewer);
+        var partialTrace = PartialPath(basePath, TraceExtension);
+        var partialViewer = PartialPath(basePath, ViewerExtension);
+        var saved = false;
+        try
         {
-            if (viewer != null)
-            {
-                viewerPath = basePath + ViewerExtension;
-                using var target = new FileStream(viewerPath, FileMode.Create, FileAccess.Write);
-                viewer.CopyTo(target);
-            }
-        }
+            using (target)
+            using (var source = artifact.OpenTrace())
+                source.CopyTo(target);
 
-        return Task.FromResult(new StoredTrace(basePath + TraceExtension, viewerPath));
+            string? viewerPath = null;
+            using (var viewer = artifact.OpenViewer())
+            {
+                if (viewer != null)
+                {
+                    viewerPath = basePath + ViewerExtension;
+                    using var file = new FileStream(partialViewer, FileMode.Create, FileAccess.Write);
+                    viewer.CopyTo(file);
+                }
+            }
+
+            // From here on the trace itself keeps the name taken.
+            File.Move(partialTrace, basePath + TraceExtension);
+            saved = true;
+            if (viewerPath != null) File.Move(partialViewer, viewerPath);
+            return Task.FromResult(new StoredTrace(basePath + TraceExtension, viewerPath));
+        }
+        catch
+        {
+            File.Delete(partialViewer);
+            if (!saved) File.Delete(partialTrace);
+            throw;
+        }
     }
 
-    private static (string BasePath, FileStream Stream) CreateUnique(string dir, string name, bool withViewer)
+    private static string PartialPath(string basePath, string extension)
+        => Path.Combine(Path.GetDirectoryName(basePath)!, "." + Path.GetFileName(basePath) + extension + ".partial");
+
+    /// <summary>
+    /// Takes the first free name by creating its temporary file, which only one of several parallel
+    /// tests or processes can do. Moving to a free name isn't enough: on Linux and macOS a move can
+    /// replace a file that another test has just put there.
+    /// </summary>
+    private static (string BasePath, FileStream Target) Reserve(string dir, string name, bool withViewer)
     {
+        var retries = 50;
         for (var i = 1; ; i++)
         {
             var basePath = Path.Combine(dir, i == 1 ? name : $"{name}-{i}");
-            if (withViewer && File.Exists(basePath + ViewerExtension)) continue;
-            try
+            var partial = PartialPath(basePath, TraceExtension);
+            bool Taken() => File.Exists(basePath + TraceExtension) || (withViewer && File.Exists(basePath + ViewerExtension));
+            if (Taken()) continue;
+
+            FileStream target;
+            try { target = new FileStream(partial, FileMode.CreateNew, FileAccess.Write); }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && (File.Exists(partial) || Taken())) { continue; }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && retries-- > 0)
             {
-                return (basePath, new FileStream(basePath + TraceExtension, FileMode.CreateNew, FileAccess.Write));
+                // Windows refuses a name for a moment while another test's file is moved or deleted.
+                Thread.Sleep(10);
+                i--;
+                continue;
             }
-            catch (IOException) when (File.Exists(basePath + TraceExtension)) { }
+            if (!Taken()) return (basePath, target);
+
+            // Another test finished saving under this name between the two checks.
+            target.Dispose();
+            File.Delete(partial);
+        }
+    }
+
+    // One file per process: test projects that run at the same time never write to the same one.
+    private static readonly string ProcessToken = Guid.NewGuid().ToString("N")[..8];
+    private static readonly object RecordGate = new();
+
+    /// <summary>Adds a line about a test whose trace isn't kept (see <see cref="TraceOptions.RecordResults"/>).</summary>
+    internal void AppendRecord(TraceInfo info, string jsonLine)
+    {
+        var dir = ResolveDirectory(info);
+        var path = Path.Combine(dir, $"{PathTemplate.SafeName(info.RunId)}-{ProcessToken}{RecordsExtension}");
+        lock (RecordGate)
+        {
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(path, jsonLine + "\n");
         }
     }
 }
@@ -88,7 +145,9 @@ public static class PathTemplate
 
     /// <summary>
     /// Replaces <c>{TestName}</c>, <c>{ClassName}</c>, <c>{Outcome}</c>, <c>{Date}</c>
-    /// (yyyy-MM-dd), <c>{Time}</c> (HH-mm-ss), <c>{RunId}</c> and <c>{Browser}</c>, case-insensitively.
+    /// (yyyy-MM-dd), <c>{Time}</c> (HH-mm-ss), <c>{RunId}</c> (the same for the whole run),
+    /// <c>{TraceId}</c>, <c>{TestId}</c> (the test's name if it has none) and <c>{Browser}</c>,
+    /// case-insensitively.
     /// Values are made safe for file names; unknown tokens are left as they are.
     /// </summary>
     public static string Expand(string template, TraceInfo info)
@@ -102,6 +161,8 @@ public static class PathTemplate
             "date" => local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             "time" => local.ToString("HH-mm-ss", CultureInfo.InvariantCulture),
             "runid" => SafeName(info.RunId),
+            "traceid" => SafeName(info.TraceId),
+            "testid" => SafeName(info.TestId.Length > 0 ? info.TestId : info.TestName),
             "browser" => SafeName(info.Browser),
             _ => m.Value,
         });

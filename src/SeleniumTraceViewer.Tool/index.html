@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Selenium traces</title>
+<style>
+/* The trace viewer's palette and theme switch (Export/Viewer/viewer.css). */
+:root{
+  --bg:#fff;--side:#f8f8f8;--bar:#f3f3f3;--border:#e0e0e0;--border-2:#cecece;--text:#1f1f1f;--muted:#626262;
+  --hover:#f0f0f0;--selected:#dbe7f7;--accent:#0066b8;--ok:#2f7a2b;--err:#c72e2e;--input-bg:#fff;--chip:#e8eef7;
+  color-scheme:light;
+}
+:root.dark{
+  --bg:#1e1e1e;--side:#252526;--bar:#252526;--border:#3c3c3c;--border-2:#4a4a4a;--text:#d4d4d4;--muted:#a0a0a0;
+  --hover:#2a2d2e;--selected:#37373d;--accent:#3794ff;--ok:#73c991;--err:#f48771;--input-bg:#3c3c3c;--chip:#2f3d50;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{font:13px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,Ubuntu,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+button{background:transparent;border:1px solid var(--border-2);border-radius:4px;padding:3px 10px;cursor:pointer}
+button:hover{background:var(--hover)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+header{display:flex;align-items:center;gap:8px;padding:7px 12px;background:var(--bar);border-bottom:1px solid var(--border)}
+h1{font-size:13px;font-weight:600;margin-right:auto}
+#layout{flex:1;display:flex;min-height:0}
+#runs{width:270px;flex-shrink:0;overflow-y:auto;background:var(--side);border-right:1px solid var(--border)}
+.run{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--border);border-radius:0;padding:8px 12px}
+.run[aria-current=true]{background:var(--selected)}
+.run-name{font-weight:600;overflow-wrap:anywhere}
+.run-when{color:var(--muted);font-size:12px}
+.run-counts{font-size:12px;display:flex;gap:10px}
+.failed{color:var(--err)}.unreadable{color:var(--err)}.passed{color:var(--ok)}.skipped{color:var(--muted)}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+#filters{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-bottom:1px solid var(--border)}
+#filters button[aria-pressed=true]{background:var(--selected);border-color:var(--accent)}
+#search{flex:1;min-width:180px;background:var(--input-bg);border:1px solid var(--border-2);border-radius:4px;padding:3px 8px}
+#tests{flex:1;overflow:auto;list-style:none}
+.test{border-bottom:1px solid var(--border)}
+.test>*{display:grid;grid-template-columns:20px minmax(0,1fr) 110px 70px 130px;gap:2px 10px;padding:7px 12px;color:inherit;text-decoration:none}
+.test>a:hover{background:var(--hover)}
+.test>div{color:var(--muted)}
+.mark{font-weight:700;text-align:center}
+.name{overflow-wrap:anywhere}
+.name b{font-weight:600}
+.test>a .name b{color:var(--accent)}
+.id{background:var(--chip);border-radius:3px;padding:0 5px;margin-right:6px;font-weight:600}
+.class,.side,.kept{color:var(--muted);font-size:12px}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.error{grid-column:2/-1;color:var(--err);font-size:12px;font-family:Consolas,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.empty{padding:32px 12px;color:var(--muted);text-align:center}
+@media (max-width:760px){
+  body{height:auto}
+  #layout{flex-direction:column}
+  #runs{width:auto;max-height:32vh;border-right:0;border-bottom:1px solid var(--border)}
+  .test>*{grid-template-columns:20px minmax(0,1fr) auto}
+  .test .browser,.test .when{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Selenium traces</h1>
+  <span id="note" role="status" class="run-when"></span>
+  <button id="refresh">Refresh</button>
+  <button id="theme" aria-label="Switch between light and dark">◐</button>
+</header>
+<div id="layout">
+  <nav id="runs" aria-label="Test runs"></nav>
+  <main>
+    <div id="filters">
+      <button data-status="">All</button>
+      <button data-status="failed">Failed</button>
+      <button data-status="passed">Passed</button>
+      <button data-status="skipped">Skipped</button>
+      <input id="search" type="search" placeholder="Search by test ID, name, error or browser" aria-label="Search tests">
+    </div>
+    <ul id="tests"></ul>
+  </main>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let tests = [], runs = [];
+// The run, status and search are in the address, so Back from a trace returns to the same list.
+const params = new URLSearchParams(location.hash.slice(1));
+const state = { run: params.get('run'), status: params.get('status') || '', q: params.get('q') || '' };
+
+// Values from traces are only ever set as text, never as HTML.
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+const broken = t => t.status === 'failed' || t.status === 'unreadable';
+const time = t => t.startedAt ? Date.parse(t.startedAt) : 0;
+const clock = ms => ms ? new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+function duration(ms) {
+  if (ms == null) return '';
+  if (ms < 1000) return Math.round(ms) + ' ms';
+  if (ms < 60000) return (ms / 1000).toFixed(1) + ' s';
+  return Math.floor(ms / 60000) + ' m ' + Math.round(ms % 60000 / 1000) + ' s';
+}
+
+function groupRuns() {
+  const byKey = new Map();
+  for (const t of tests) {
+    const key = t.runId != null ? 'run:' + t.runId : 'folder:' + t.folder;
+    let run = byKey.get(key);
+    if (!run) byKey.set(key, run = { key, name: t.runId ?? t.folder, tests: [], first: Infinity });
+    run.tests.push(t);
+    if (time(t)) run.first = Math.min(run.first, time(t));
+  }
+  runs = [...byKey.values()].sort((a, b) => (isFinite(b.first) ? b.first : 0) - (isFinite(a.first) ? a.first : 0));
+  for (const r of runs)
+    r.tests.sort((a, b) => broken(b) - broken(a) || time(a) - time(b));
+}
+
+function render() {
+  const run = runs.find(r => r.key === state.run) || runs[0];
+  $('runs').replaceChildren(...runs.map(r => {
+    const b = el('button', 'run');
+    b.setAttribute('aria-current', r === run);
+    b.append(el('div', 'run-name', r.name), el('div', 'run-when', isFinite(r.first) ? clock(r.first) : ''));
+    const counts = el('div', 'run-counts');
+    const count = s => r.tests.filter(s).length;
+    for (const [n, label, cls] of [[count(broken), 'failed', 'failed'], [count(t => t.status === 'passed'), 'passed', 'passed'], [count(t => t.status === 'skipped'), 'skipped', 'skipped']])
+      if (n) counts.append(el('span', cls, `${n} ${label}`));
+    b.append(counts);
+    b.onclick = () => { state.run = r.key; update(); };
+    return b;
+  }));
+
+  for (const b of $('filters').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.status === state.status);
+  const words = state.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = (run ? run.tests : []).filter(t => {
+    if (state.status && !(state.status === 'failed' ? broken(t) : t.status === state.status)) return false;
+    const text = [t.testId, t.className, t.testName, t.recordingName, t.error, t.browser].join(' ').toLowerCase();
+    return words.every(w => text.includes(w));
+  });
+  $('tests').replaceChildren(...shown.map(renderTest));
+  if (!shown.length) $('tests').append(el('li', 'empty', run ? 'No tests match.' : 'No traces found.'));
+}
+
+function renderTest(t) {
+  const row = el('li', 'test');
+  const box = row.appendChild(el(t.key ? 'a' : 'div'));
+  if (t.key) box.href = '/trace/' + t.key;
+  const mark = el('span', 'mark ' + t.status, { failed: '✕', unreadable: '!', skipped: '–' }[t.status] || '✓');
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', t.status);
+  const name = el('span', 'name');
+  if (t.testId) name.append(el('span', 'id', t.testId));
+  if (t.testName !== t.testId || !t.testId) name.append(el('b', '', [t.testName, t.recordingName].filter(Boolean).join(' › ')));
+  name.append(' ', el('span', 'class', t.className));
+  if (!t.key && t.status !== 'unreadable') name.append(' ', el('span', 'kept', '· no trace kept'));
+  name.title = t.file;
+  box.append(mark, name, el('span', 'side browser', t.browser), el('span', 'side num', duration(t.durationMs)), el('span', 'side num when', clock(time(t))));
+  if (t.error) {
+    const error = el('span', 'error', t.error.trim().split('\n')[0]);
+    error.title = t.error;
+    box.append(error);
+  }
+  return row;
+}
+
+function update() {
+  const p = new URLSearchParams();
+  if (state.run) p.set('run', state.run);
+  if (state.status) p.set('status', state.status);
+  if (state.q) p.set('q', state.q);
+  history.replaceState(null, '', '#' + p);
+  render();
+}
+
+async function load() {
+  $('refresh').disabled = true;
+  try {
+    const response = await fetch('/api/tests');
+    if (!response.ok) throw new Error();
+    tests = await response.json();
+    groupRuns();
+    $('note').textContent = 'Updated ' + new Date().toLocaleTimeString([], { timeStyle: 'short' });
+    render();
+  } catch {
+    $('note').textContent = 'Not connected. Is selenium-trace still running in the terminal?';
+  } finally {
+    $('refresh').disabled = false;
+  }
+}
+
+function setTheme(dark) { document.documentElement.classList.toggle('dark', dark); }
+let theme = null;
+try { theme = localStorage.getItem('selenium-trace-theme'); } catch {}
+setTheme(theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
+$('theme').onclick = () => {
+  const dark = !document.documentElement.classList.contains('dark');
+  setTheme(dark);
+  try { localStorage.setItem('selenium-trace-theme', dark ? 'dark' : 'light'); } catch {}
+};
+$('search').value = state.q;
+$('search').oninput = e => { state.q = e.target.value; update(); };
+$('filters').onclick = e => { if (e.target.dataset.status != null) { state.status = e.target.dataset.status; update(); } };
+$('refresh').onclick = load;
+load();
+</script>
+</body>
+</html>

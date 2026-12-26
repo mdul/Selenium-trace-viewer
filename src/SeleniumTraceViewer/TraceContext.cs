@@ -17,6 +17,9 @@ public class TraceContext
     internal bool? MaskTypedText { get; set; }
     internal string CurrentPageId { get; set; } = "";
 
+    /// <summary>The handle of the window the driver is on, also when the test switched on the unwrapped driver.</summary>
+    internal string? CurrentWindow { get; set; }
+
     private readonly List<TracePage> _pages = new();
     private readonly List<TraceAction> _actions = new();
     private readonly List<TraceSnapshot> _snapshots = new();

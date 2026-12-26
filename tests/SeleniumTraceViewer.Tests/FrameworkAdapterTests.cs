@@ -155,7 +155,99 @@ public class FrameworkAdapterTests
         driver.Quit();
 
         Assert.That(driver.Trace.Result, Is.Null);
-        Assert.That(Directory.Exists(_dir) ? Directory.GetFiles(_dir) : [], Is.Empty);
+        var record = Records().Single(); // the only file: one line that says the test passed
+        Assert.That(Directory.GetFiles(_dir), Has.Length.EqualTo(1));
+        Assert.That(record.GetProperty("testName").GetString(), Is.EqualTo("Pays_with_card"));
+        Assert.That(record.GetProperty("testOutcome").GetString(), Is.EqualTo("Passed"));
+        Assert.That(record.TryGetProperty("errorMessage", out _), Is.False, "the expected failure isn't the test's error");
+    }
+
+    private JsonElement[] Records() => Directory.GetFiles(_dir, "*" + FileSystemTraceStorage.RecordsExtension)
+        .SelectMany(File.ReadAllLines).Select(l => JsonDocument.Parse(l).RootElement.Clone()).ToArray();
+
+    [Test]
+    public void SharedDriver_RecordsEachPassingTestOnce_AndNothingAfterTheLast()
+    {
+        var driver = Start(TraceMode.RetainOnFailure);
+        foreach (var name in new[] { "First", "Second" })
+        {
+            _fake.CurrentTest = Test(name);
+            driver.Navigate().GoToUrl(TestDrivers.PageUrl("static-page.html"));
+            TestFrameworks.TestFinished(_fake.CurrentTest, new TestResultInfo(TestOutcome.Passed));
+        }
+        _fake.CurrentTest = null;
+        driver.Quit();
+
+        Assert.That(Records().Select(r => r.GetProperty("testName").GetString()), Is.EqualTo(new[] { "First", "Second" }));
+    }
+
+    [Test]
+    public void RecordResults_Off_WritesNothingForAPassingTest()
+    {
+        _fake.CurrentTest = Test("Pays_with_card");
+        var driver = TestDrivers.Chrome().WithTracing(o => { o.Mode = TraceMode.RetainOnFailure; o.RecordResults = false; o.SaveTo(_dir); });
+        _drivers.Add(driver);
+        driver.Navigate().GoToUrl(TestDrivers.PageUrl("static-page.html"));
+        _fake.CurrentResult = new TestResultInfo(TestOutcome.Passed);
+        driver.Quit();
+
+        Assert.That(Directory.Exists(_dir), Is.False);
+    }
+
+    [Test]
+    public void SameTestIdTwice_GivesTwoTracesOfOneRun_ThatKeepTheTestName()
+    {
+        var traces = new List<StoredTrace>();
+        for (var i = 0; i < 2; i++)
+        {
+            _fake.CurrentTest = Test("Pays_with_card");
+            var driver = TestDrivers.Chrome().WithTracing(o => { o.Mode = TraceMode.On; o.TestId = " TC-1042 "; o.SaveTo(_dir); o.PrintLocation = false; });
+            _drivers.Add(driver);
+            driver.Navigate().GoToUrl(TestDrivers.PageUrl("static-page.html"));
+            driver.Quit();
+            traces.Add(driver.Trace.Result!);
+        }
+
+        Assert.That(traces.Select(t => Path.GetFileName(t.TraceLocation)), Is.EqualTo(new[]
+            { "TC-1042.CheckoutTests.Pays_with_card.trace.zip", "TC-1042.CheckoutTests.Pays_with_card-2.trace.zip" }));
+        var (a, b) = (Metadata(traces[0]), Metadata(traces[1]));
+        Assert.That(a.GetProperty("testId").GetString(), Is.EqualTo("TC-1042"));
+        Assert.That(a.GetProperty("testName").GetString(), Is.EqualTo("Pays_with_card"));
+        Assert.That(a.GetProperty("runId").GetString(), Is.Not.Empty.And.EqualTo(b.GetProperty("runId").GetString()));
+        Assert.That(a.GetProperty("traceId").GetString(), Is.Not.EqualTo(b.GetProperty("traceId").GetString()));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void SharedDriver_SetTestId_AppliesToThatTestOnly(bool resultKnownAtTheHook)
+    {
+        var driver = Start(TraceMode.On);
+        foreach (var (name, id) in new[] { ("First", "TC-1"), ("Second", "TC-2"), ("Third", null) })
+        {
+            _fake.CurrentTest = Test(name);
+            if (id != null) driver.Trace.SetTestId(id); // before the test's first action
+            driver.Navigate().GoToUrl(TestDrivers.PageUrl("static-page.html"));
+            TestFrameworks.TestFinished(_fake.CurrentTest, () => resultKnownAtTheHook ? new TestResultInfo(TestOutcome.Passed) : null);
+        }
+        _fake.CurrentTest = null;
+        driver.Quit();
+
+        Assert.That(driver.Trace.SavedTraces.Select(t => Path.GetFileName(t.TraceLocation)), Is.EqualTo(new[]
+            { "TC-1.CheckoutTests.First.trace.zip", "TC-2.CheckoutTests.Second.trace.zip", "CheckoutTests.Third.trace.zip" }));
+    }
+
+    [Test]
+    public void FailedTest_MetadataSaysWhyAndWhen()
+    {
+        _fake.CurrentTest = Test("Pays_with_card");
+        var driver = Start(TraceMode.RetainOnFailure);
+        driver.Navigate().GoToUrl(TestDrivers.PageUrl("static-page.html"));
+        _fake.CurrentResult = new TestResultInfo(TestOutcome.Failed, "Expected total 10 but was 12");
+        driver.Quit();
+
+        var metadata = Metadata(driver.Trace.Result!);
+        Assert.That(metadata.GetProperty("errorMessage").GetString(), Is.EqualTo("Expected total 10 but was 12"));
+        Assert.That(metadata.GetProperty("endedAtUtc").GetDateTimeOffset(), Is.GreaterThan(metadata.GetProperty("startedAtUtc").GetDateTimeOffset()));
     }
 
     [Test]

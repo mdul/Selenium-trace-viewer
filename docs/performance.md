@@ -53,7 +53,7 @@ From the WebDriver log of a Light trace, per page-changing action:
 
 | Step | Time |
 |---|---:|
-| Screenshot (WebDriver PNG) | about 45–75 ms |
+| Screenshot (PNG) | about 45–75 ms |
 | DOM snapshot | about 5 ms |
 | Console messages (one script) | about 2 ms |
 | Element position for the click marker | about 3 ms (clicks only) |

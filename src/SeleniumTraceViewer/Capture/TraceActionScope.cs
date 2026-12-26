@@ -26,6 +26,13 @@ internal sealed class TraceActionScope : IDisposable
     /// </summary>
     public bool ReadsOnly { get; set; }
 
+    /// <summary>
+    /// The test is looking for a dialog, usually over and over until it opens. A capture sent at
+    /// the moment it opens would close it, so nothing is captured, not even a failure: the
+    /// previous action's snapshot shows the page.
+    /// </summary>
+    public bool LeavesPageAlone { get; set; }
+
     private bool Enabled => _session.IsRecording;
     private bool Full => _session.Options.Detail == TraceDetail.Full;
 
@@ -59,10 +66,13 @@ internal sealed class TraceActionScope : IDisposable
 
     public void CaptureBeforeArtifacts()
     {
-        if (!Enabled) return;
+        if (!Enabled || LeavesPageAlone) return;
         using var _ = _ctx.BeginInternal();
-        if (_session.Options.CaptureConsole) _session.Console.InjectHook(_driver);
-        if (!_session.TakeStartSnapshot() && !Full) return;
+        if (_session.Options.CaptureConsole && !_session.Console.HooksNewDocuments && !DialogOpen(SnapshotPhase.Before))
+            _session.Console.InjectHook(_driver);
+        if (!_session.StartSnapshotDue && !Full) return;
+        if (DialogOpen(SnapshotPhase.Before)) return; // the start snapshot stays due
+        _session.StartSnapshotDue = false;
         _action.BeforeSnapshotId = CaptureSnapshot(SnapshotPhase.Before);
         _action.BeforeScreenshotId = CaptureScreenshot(SnapshotPhase.Before);
     }
@@ -86,12 +96,19 @@ internal sealed class TraceActionScope : IDisposable
         {
             // A switch's before snapshot belongs to the old page, its result to the new one.
             _action.PageId = _ctx.CurrentPageId;
-            if (Full || !ReadsOnly)
+            if (LeavesPageAlone)
             {
-                _action.AfterSnapshotId = CaptureSnapshot(SnapshotPhase.After);
-                _action.AfterScreenshotId = CaptureScreenshot(SnapshotPhase.After);
+                _action.AfterDialog = _session.OpenDialogText();
             }
-            FlushLogs();
+            else
+            {
+                if (Full || !ReadsOnly)
+                {
+                    _action.AfterSnapshotId = CaptureSnapshot(SnapshotPhase.After);
+                    _action.AfterScreenshotId = CaptureScreenshot(SnapshotPhase.After);
+                }
+                FlushLogs();
+            }
         }
         _action.Status = TraceStatus.Passed;
         Finish();
@@ -102,8 +119,9 @@ internal sealed class TraceActionScope : IDisposable
         if (_done) return;
         _done = true;
         if (!Enabled) return;
-        using (_ctx.BeginInternal())
+        if (!LeavesPageAlone)
         {
+            using var _ = _ctx.BeginInternal();
             try
             {
                 // While a wait polls, the same lookup fails repeatedly; in Light mode only the
@@ -151,17 +169,36 @@ internal sealed class TraceActionScope : IDisposable
                && previous.Title == _action.Title;
     }
 
+    /// <summary>
+    /// Whether a JavaScript dialog is open; its text is kept with the action. Asked right before
+    /// each capture rather than once per action: a page can open a dialog at any moment, and the
+    /// capture would close it.
+    /// </summary>
+    private bool DialogOpen(SnapshotPhase phase)
+    {
+        if (_session.OpenDialogText() is not { } text) return false;
+        if (phase is SnapshotPhase.Before or SnapshotPhase.Input) _action.BeforeDialog = text;
+        else _action.AfterDialog = text;
+        return true;
+    }
+
     private void FlushLogs()
     {
-        if (_session.Options.CaptureConsole)
-            _session.Console.Flush(_driver, _action.PageId, _action.ActionId, _ctx);
-        if (_session.Options.CaptureNetwork)
-            _session.Network.Flush(_driver, _action.PageId, _action.ActionId, _ctx);
+        // What a dialog keeps from being read now is read after a later action.
+        var console = _session.Options.CaptureConsole;
+        var network = _session.Options.CaptureNetwork;
+        if ((console || (network && _session.Network.UsesDriver)) && DialogOpen(SnapshotPhase.After))
+        {
+            console = false;
+            network &= !_session.Network.UsesDriver;
+        }
+        if (console) _session.Console.Flush(_driver, _action.PageId, _action.ActionId, _ctx);
+        if (network) _session.Network.Flush(_driver, _action.PageId, _action.ActionId, _ctx);
     }
 
     private string? CaptureSnapshot(SnapshotPhase phase)
     {
-        if (!_session.Options.CaptureDomSnapshots) return null;
+        if (!_session.Options.CaptureDomSnapshots || DialogOpen(phase)) return null;
         var snapId = _ctx.Ids.NextSnapshotId();
         var snap = _session.Dom.Collect(_driver, snapId, _action.ActionId, phase, _action.PageId, _ctx, TargetElement);
         return snap != null ? snapId : null;
@@ -169,13 +206,20 @@ internal sealed class TraceActionScope : IDisposable
 
     private string? CaptureScreenshot(SnapshotPhase phase)
     {
-        if (!_session.Options.CaptureScreenshots) return null;
+        if (!_session.Options.CaptureScreenshots || DialogOpen(phase)) return null;
         try
         {
-            if (_driver is not ITakesScreenshot takesScreenshot) return null;
-
-            var (bytes, extension, mimeType) = _session.Screenshots.Take(takesScreenshot);
-            var filename = _ctx.Resources.SaveBytes($"screenshot-{_action.ActionId}-{phase.ToString().ToLowerInvariant()}", extension, bytes);
+            // ChromeDriver would close a dialog that opens while it takes the picture.
+            if (_session.Network.Tabs.TryScreenshot(_ctx.CurrentWindow, out var png))
+            {
+                if (png == null) { DialogOpen(phase); return null; }
+            }
+            else
+            {
+                if (DialogOpen(phase) || _driver is not ITakesScreenshot takesScreenshot) return null;
+                png = takesScreenshot.GetScreenshot().AsByteArray;
+            }
+            var filename = _ctx.Resources.SaveBytes($"screenshot-{_action.ActionId}-{phase.ToString().ToLowerInvariant()}", ".png", png);
 
             var record = new TraceScreenshot
             {
@@ -184,9 +228,9 @@ internal sealed class TraceActionScope : IDisposable
                 Phase = phase,
                 PageId = _action.PageId,
                 Timestamp = Clock.MonotonicMs(),
-                MimeType = mimeType,
+                MimeType = "image/png",
                 ResourcePath = filename,
-                Sha1 = ResourceStore.ComputeSha1(bytes),
+                Sha1 = ResourceStore.ComputeSha1(png),
             };
             _ctx.AddScreenshot(record);
             return record.ScreenshotId;

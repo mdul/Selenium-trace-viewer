@@ -84,7 +84,7 @@ internal sealed class CommandLogExecutor : ICommandExecutor
 
     private TraceCommand Begin(Command cmd)
     {
-        if (cmd.Name == DriverCommand.SendKeysToElement && Context.MaskTypedText == null && Context.Redactor.Enabled)
+        if (TypesText(cmd) && Context.MaskTypedText == null && Context.Redactor.Enabled)
             Context.Redactor.AddTypedSecret(cmd.Parameters?.GetValueOrDefault("text") as string);
         return new TraceCommand
         {
@@ -103,8 +103,11 @@ internal sealed class CommandLogExecutor : ICommandExecutor
         };
     }
 
+    private static bool TypesText(Command cmd)
+        => cmd.Name == DriverCommand.SendKeysToElement || cmd.Name == DriverCommand.SetAlertValue;
+
     private bool MasksTypedText(Command cmd) =>
-        (cmd.Name == DriverCommand.SendKeysToElement && (Context.MaskTypedText ?? Context.Redactor.Enabled))
+        (TypesText(cmd) && (Context.MaskTypedText ?? Context.Redactor.Enabled))
         || (cmd.Name == DriverCommand.Actions && (Context.Redactor.Enabled || Context.Redactor.HasSecrets));
 
     private static bool IsCookieCommand(Command cmd)
@@ -135,6 +138,14 @@ internal sealed class CommandLogExecutor : ICommandExecutor
                 ? CookieNames(response.Value)
                 : DescribeResult(cmd, response.Value);
             RememberElements(cmd, response.Value);
+            if (cmd.Name == DriverCommand.SwitchToWindow)
+                Context.CurrentWindow = cmd.Parameters?.GetValueOrDefault("handle") as string;
+        }
+        else if (record.IsInternal && cmd.Name == DriverCommand.GetAlertText)
+        {
+            // The tracer looked for a dialog before a capture, and there was none.
+            record.Status = TraceStatus.Passed;
+            record.Result = "no dialog open";
         }
         else
         {

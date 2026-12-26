@@ -131,7 +131,7 @@ internal sealed class Redactor
                 // The envelope, metadata and array items own these identifiers.
                 // A deeper dictionary (e.g. request headers) can use any of the same keys.
                 skipValue = !dom && reader.CurrentDepth <= 3 && reader.GetString() is
-                    "schemaVersion" or "traceSchemaVersion" or "runId" or "pageId" or "frameId"
+                    "schemaVersion" or "traceSchemaVersion" or "runId" or "traceId" or "pageId" or "frameId"
                     or "actionId" or "parentActionId" or "snapshotId" or "screenshotId"
                     or "beforeSnapshotId" or "inputSnapshotId" or "afterSnapshotId"
                     or "beforeScreenshotId" or "inputScreenshotId" or "afterScreenshotId"

@@ -9,7 +9,8 @@ const byTime = key => (a, b) => a[key] - b[key];
 const lower = s => (s || '').toLowerCase();
 
 const actions = (TRACE.actions || []).slice().sort(byTime('startTime'));
-const snapshots = (TRACE.snapshots || []).slice().sort(byTime('timestamp'));
+const captured = (TRACE.snapshots || []).slice().sort(byTime('timestamp'));
+const snapshots = [...captured, ...dialogSnapshots()].sort(byTime('timestamp'));
 // Never resolve missing files relative to the viewer or fetch from the recorded site.
 const res = p => typeof RESOURCES[p] === 'string' ? RESOURCES[p] : '';
 const screenshots = (TRACE.screenshots || []).map(s => ({ ...s, resourcePath: res(s.resourcePath) })).sort(byTime('timestamp'));
@@ -21,6 +22,25 @@ const snapshotById = new Map(snapshots.map(s => [s.snapshotId, s]));
 // Console timestamps are browser wall-clock; map them onto the monotonic trace clock.
 const wallOffset = snapshots.length ? snapshots[0].wallTime - snapshots[0].timestamp : 0;
 const consoleMsgs = (TRACE.console || []).map(m => ({ ...m, time: m.timestamp - wallOffset })).sort(byTime('time'));
+
+// The page can't be captured while an alert, confirm or prompt is open. Those moments show the
+// last captured page with the dialog on top; `dialog` holds its text.
+function dialogSnapshots() {
+  if (!captured.length) return [];
+  const made = [];
+  for (const a of actions) {
+    for (const [phase, text, time] of [['Before', a.beforeDialog, a.startTime], ['After', a.afterDialog, a.endTime]]) {
+      const id = phase === 'Before' ? 'beforeSnapshotId' : 'afterSnapshotId';
+      if (typeof text !== 'string' || a[id]) continue;
+      const page = captured.filter(s => s.timestamp <= time).pop();
+      const base = page || { ...captured[0], compactDomTree: ['HTML', {}, ['BODY', {}]] };
+      a[id] = `${phase === 'Before' ? 'dialog-before' : 'dialog-after'}-${a.actionId}`;
+      made.push({ ...base, snapshotId: a[id], actionId: a.actionId, phase, timestamp: time,
+        wallTime: captured[0].wallTime + time - captured[0].timestamp, dialog: text });
+    }
+  }
+  return made;
+}
 
 const netTime = n => { const t = n.timings || {}; return (t.blocked || 0) + (t.send || 0) + (t.wait || 0) + (t.receive || 0); };
 
@@ -65,7 +85,8 @@ const $ = id => document.getElementById(id);
 // ── Init ─────────────────────────────────────────────────────────────────────
 function init() {
   const meta = TRACE.metadata || {};
-  const testName = [meta.testName || 'Trace', meta.recordingName].filter(Boolean).join(' › ');
+  const name = [meta.testName || 'Trace', meta.recordingName].filter(Boolean).join(' › ');
+  const testName = meta.testId && meta.testId !== meta.testName ? `${meta.testId} · ${name}` : name;
   document.title = testName;
   $('test-name').textContent = testName;
   $('test-name').title = [meta.suiteName, meta.testName].filter(Boolean).join('.');
@@ -298,8 +319,9 @@ function renderMetadata() {
   const m = TRACE.metadata || {};
   const when = v => { const d = v && new Date(v); return d && !isNaN(d) ? d.toLocaleString() : ''; };
   let html = '<div class="detail-label">Test</div>'
-    + kv('Name', m.testName) + kv('Class', m.suiteName) + (m.recordingName ? kv('Recorded piece', m.recordingName) : '') + kv('Framework', m.frameworkName) + kv('Status', m.status)
-    + kv('Started', when(m.startedAtUtc)) + kv('Duration', fmtTime(bounds.max - bounds.min));
+    + (m.testId ? kv('Test ID', m.testId) : '') + kv('Name', m.testName) + kv('Class', m.suiteName) + (m.recordingName ? kv('Recorded piece', m.recordingName) : '') + kv('Framework', m.frameworkName) + kv('Status', m.status)
+    + kv('Started', when(m.startedAtUtc)) + kv('Duration', fmtTime(bounds.max - bounds.min))
+    + (m.traceId ? kv('Run', m.runId) : ''); // older traces have no run: their runId is the trace's own
   if (m.testErrorMessage) html += `<div class="error-block" style="margin-top:8px"><div class="error-msg">${esc(m.testErrorMessage)}</div></div>`;
   html += '<div class="detail-label">Browser</div>'
     + kv('Browser', [m.browserName, m.browserVersion].filter(Boolean).join(' '))
@@ -308,7 +330,7 @@ function renderMetadata() {
     + kv('Platform', m.os || m.platform) + kv('Selenium', m.seleniumVersion);
   html += '<div class="detail-label">Trace</div>'
     + kv('Detail', m.traceDetail) + kv('Actions', actions.length) + kv('WebDriver commands', commands.length)
-    + kv('Snapshots', snapshots.length) + kv('Screenshots', screenshots.length)
+    + kv('Snapshots', captured.length) + kv('Screenshots', screenshots.length)
     + kv('Requests', network.length) + kv('Console messages', consoleMsgs.length);
   $('side-metadata').innerHTML = html;
 }
@@ -464,6 +486,9 @@ function showSnapshot(snap) {
   $('screenshot-view').style.display = state.mode === 'screenshot' ? 'flex' : 'none';
   $('tree-view').style.display = state.mode === 'tree' && has ? 'flex' : 'none';
   $('pick-highlight').style.display = 'none';
+  const dialog = has && typeof snap.dialog === 'string' && state.mode !== 'tree';
+  $('page-dialog').hidden = !dialog;
+  if (dialog) $('page-dialog-text').textContent = snap.dialog || '(no text)';
   if (state.mode === 'dom' && has) renderFrame(snap);
   else if (state.mode === 'screenshot') renderScreenshot();
   else if (state.mode === 'tree' && has) renderTree();
@@ -474,7 +499,9 @@ function updateSnapshotChrome() {
   $('snapshot-url').textContent = snap ? snap.frameUrl : '';
   $('snapshot-url').title = snap ? snap.frameUrl : '';
   const owner = snap && actionById.get(snap.actionId);
-  $('snapshot-when').textContent = snap
+  $('snapshot-when').textContent = snap && typeof snap.dialog === 'string'
+    ? `dialog open ${lower(snap.phase)} ${owner ? owner.title : 'the action'} · the page as last captured`
+    : snap
     ? `${lower(snap.phase)} snapshot${owner ? ' of ' + owner.title : ''} · ${fmtTime(snap.timestamp - bounds.min)}`
     : '';
   const isAction = state.item && state.item.kind === 'action';
@@ -870,6 +897,8 @@ function renderCallTab(a) {
   html += kv('Status', a.status);
   html += kv('Start', fmtTime(a.startTime - bounds.min));
   html += kv('Duration', Math.round(a.durationMs || 0) + ' ms');
+  if (typeof a.beforeDialog === 'string') html += kv('Dialog before', a.beforeDialog || '(no text)');
+  if (typeof a.afterDialog === 'string') html += kv('Dialog after', a.afterDialog || '(no text)');
   if (a.clickPoint) html += kv('Click point', `(${Math.round(a.clickPoint.x)}, ${Math.round(a.clickPoint.y)})`);
   if (a.elementRect) html += kv('Element rect', `${Math.round(a.elementRect.width)}×${Math.round(a.elementRect.height)} @ (${Math.round(a.elementRect.x)},${Math.round(a.elementRect.y)})`);
   if (a.sourceFile || a.sourceLine) {
@@ -880,7 +909,7 @@ function renderCallTab(a) {
     html += '<div class="detail-label">Params</div>';
     for (const [k, v] of Object.entries(a.params)) html += kv(k, v != null ? String(v) : '');
   }
-  const snaps = ['before', 'action', 'after'].map(p => [p, phaseSnapshot(a, p)]).filter(([, s]) => s);
+  const snaps = ['before', 'action', 'after'].map(p => [p, phaseSnapshot(a, p)]).filter(([, s]) => s && !('dialog' in s));
   if (snaps.length) {
     html += '<div class="detail-label">Snapshots</div>';
     for (const [p, s] of snaps) html += kv(p, `${s.snapshotId} · captured in ${Math.round(s.collectionDurationMs)} ms`);

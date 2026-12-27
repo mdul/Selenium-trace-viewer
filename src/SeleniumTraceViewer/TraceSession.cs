@@ -486,16 +486,54 @@ public sealed class TraceSession
     /// <summary>Writes a recording and hands it to the storage, if it's kept.</summary>
     private StoredTrace? Save(Recording recording)
     {
+        SettleResult(recording);
+        var context = recording.Context;
+        var info = BuildInfo(recording);
+        FinishRun(recording, info);
+        if (!IsKept(recording, info))
+        {
+            if (HasSomethingToTell(recording)) WriteRecord(context, info);
+            TryDelete(recording.WorkDir);
+            return null;
+        }
+
+        var workDir = recording.WorkDir!;
+        try
+        {
+            var artifact = TraceFiles.Write(context, info, workDir, Options.ExportHtml);
+            // Off the caller's synchronization context: Quit() is synchronous.
+            var stored = Task.Run(() => Options.Storage.SaveAsync(artifact)).GetAwaiter().GetResult();
+            if (stored != null) Announce(stored, recording.Test);
+            TryDelete(workDir);
+            return stored;
+        }
+        catch (Exception ex)
+        {
+            // The work folder keeps the trace.
+            SaveError = ex;
+            var zipPath = TraceFiles.ZipPath(workDir);
+            var kept = File.Exists(zipPath) ? $" The trace is in {zipPath}." : "";
+            System.Console.Error.WriteLine($"Selenium trace could not be saved: {ex.Message}.{kept}");
+            WriteRecord(context, info, ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Asks once more how the test went, if that wasn't known when the recording ended.</summary>
+    private void SettleResult(Recording recording)
+    {
         // Quit during the test's teardown: the framework knows by now how the test went.
         if (recording.Outcome == TestOutcome.Unknown && recording.Test != null
             && TestFrameworks.CurrentTest?.Id == recording.Test.Id && TestFrameworks.CurrentResult is { } current)
             SetResult(recording, current);
         if (recording.Outcome == TestOutcome.Unknown && recording.LaterResult != null && SafeResult(recording.LaterResult) is { } later)
             SetResult(recording, later);
+    }
 
-        var context = recording.Context;
-        var info = BuildInfo(recording);
-        var run = context.Run;
+    /// <summary>Completes the trace's own description with what's known at the end.</summary>
+    private static void FinishRun(Recording recording, TraceInfo info)
+    {
+        var run = recording.Context.Run;
         run.TestName = info.TestName;
         run.SuiteName = info.ClassName;
         run.RecordingName = info.RecordingName;
@@ -503,59 +541,30 @@ public sealed class TraceSession
         run.TestOutcome = recording.Outcome;
         run.TestErrorMessage = recording.ErrorMessage;
         run.TestStackTrace = recording.StackTrace;
-        context.Finalize(info.Failed ? TraceStatus.Failed
+        recording.Context.Finalize(info.Failed ? TraceStatus.Failed
             : recording.Outcome == TestOutcome.Skipped ? TraceStatus.Skipped : TraceStatus.Passed);
+    }
 
+    private bool IsKept(Recording recording, TraceInfo info)
+    {
         // A shared driver's recording after its last test (or between tests) with nothing in it isn't worth a file.
         // So is a skipped test that never used the browser.
-        var empty = !recording.Manual && context.Actions.Count == 0 && (SavedTraces.Count > 0 || recording.Outcome == TestOutcome.Skipped);
-        var keep = !empty && (Options.Mode == TraceMode.On || info.Failed);
-        string? zipPath = null;
-        var failed = false;
-        try
-        {
-            if (!keep)
-            {
-                if (context.Actions.Count > 0 || (recording.Test != null && recording.Outcome != TestOutcome.Unknown))
-                    WriteRecord(context, info);
-                return null;
-            }
-            zipPath = Path.Combine(recording.WorkDir!, "trace.zip");
-            var htmlPath = Options.ExportHtml ? Path.Combine(recording.WorkDir!, "trace.html") : null;
+        var empty = !recording.Manual && recording.Context.Actions.Count == 0
+            && (SavedTraces.Count > 0 || recording.Outcome == TestOutcome.Skipped);
+        return !empty && (Options.Mode == TraceMode.On || info.Failed);
+    }
 
-            var traceJsonPath = Path.Combine(recording.WorkDir!, "trace.json");
-            using (var writer = new StreamWriter(traceJsonPath, append: false, new System.Text.UTF8Encoding(false)))
-                TraceDocument.WriteTraceJson(context, writer);
-            var metadataJson = TraceDocument.BuildMetadataJson(context);
-            _redactor.ScrubResources(context.Resources.ResourceDir);
-            TraceArchive.Write(zipPath, traceJsonPath, metadataJson, context.Resources.ResourceDir);
-            if (htmlPath != null)
-                HtmlViewerGenerator.Write(htmlPath, traceJsonPath, context.Resources.ResourceDir);
+    /// <summary>Whether a recording that isn't kept is about a test, rather than about nothing.</summary>
+    private static bool HasSomethingToTell(Recording recording)
+        => recording.Context.Actions.Count > 0 || (recording.Test != null && recording.Outcome != TestOutcome.Unknown);
 
-            var artifact = new TraceArtifact(info, ArtifactName(info), zipPath, htmlPath);
-            // Off the caller's synchronization context: Quit() is synchronous.
-            var stored = Task.Run(() => Options.Storage.SaveAsync(artifact)).GetAwaiter().GetResult();
-            if (stored == null) return null;
-            Result = stored;
-            lock (_saved) _saved.Add(stored);
-            if (Options.PrintLocation)
-                System.Console.WriteLine($"Selenium trace: {stored}");
-            TestFrameworks.Attach(stored, recording.Test);
-            return stored;
-        }
-        catch (Exception ex)
-        {
-            failed = true;
-            SaveError = ex;
-            var kept = zipPath != null && File.Exists(zipPath) ? $" The trace is in {zipPath}." : "";
-            System.Console.Error.WriteLine($"Selenium trace could not be saved: {ex.Message}.{kept}");
-            WriteRecord(context, info, ex.Message);
-            return null;
-        }
-        finally
-        {
-            if (!failed) TryDelete(recording.WorkDir); // on failure the work folder keeps the trace
-        }
+    /// <summary>Tells the caller, the console and the test framework where the trace is.</summary>
+    private void Announce(StoredTrace stored, TestIdentity? test)
+    {
+        Result = stored;
+        lock (_saved) _saved.Add(stored);
+        if (Options.PrintLocation) System.Console.WriteLine($"Selenium trace: {stored}");
+        TestFrameworks.Attach(stored, test);
     }
 
     /// <summary>Notes how a test went when there's no trace to tell. Like saving, it never fails the test.</summary>
@@ -641,18 +650,6 @@ public sealed class TraceSession
             if (!recovered) return a;
         }
         return null;
-    }
-
-    private static string ArtifactName(TraceInfo info)
-    {
-        // Test frameworks report full class names; the short name keeps file names readable.
-        var cls = info.ClassName;
-        var dot = cls.LastIndexOf('.');
-        if (dot >= 0) cls = cls[(dot + 1)..];
-        var name = string.IsNullOrEmpty(cls) ? info.TestName : $"{cls}.{info.TestName}";
-        // The ID goes first: long names are cut off at the end.
-        if (info.TestId.Length > 0 && name != info.TestId) name = $"{info.TestId}.{name}";
-        return PathTemplate.SafeName(info.RecordingName.Length == 0 ? name : $"{name}.{info.RecordingName}");
     }
 
     private static void StopAll()

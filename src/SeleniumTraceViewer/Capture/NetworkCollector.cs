@@ -27,11 +27,25 @@ internal class NetworkCollector
     private const int MaxBodyBytes = 5 * 1024 * 1024;
 
     private readonly Dictionary<string, Pending> _pending = new();
-    private readonly ConcurrentQueue<(string Method, JsonElement Params, string? Session)> _events = new();
+    private readonly ConcurrentQueue<NetworkEvent> _events = new();
     private readonly ConcurrentDictionary<string, byte> _attachedTargets = new();
     private CdpConnection? _cdp;
     private bool _unavailable;
     private bool _capture;
+
+    /// <summary>A CDP <c>Network.*</c> event. The session is the tab's, or null when it comes from the performance log.</summary>
+    private readonly record struct NetworkEvent(string Method, JsonElement Params, string? Session)
+    {
+        public string RequestId => Params.GetProperty("requestId").GetString() ?? "";
+
+        /// <summary>Identifies the request among those of all tabs.</summary>
+        public string Key => Session + "/" + RequestId;
+
+        public double Timestamp => Num(Params, "timestamp");
+    }
+
+    /// <summary>What's being recorded while events are handled: finished requests are added to its action.</summary>
+    private readonly record struct Recorder(IWebDriver Driver, string PageId, string? ActionId, TraceContext Trace);
 
     private class Pending
     {
@@ -124,7 +138,7 @@ internal class NetworkCollector
         }
         if (method == "Target.targetDestroyed") Tabs.Remove(p.GetProperty("targetId").GetString()!);
         Tabs.OnEvent(method, session);
-        if (method.StartsWith("Network.")) _events.Enqueue((method, p, session));
+        if (method.StartsWith("Network.", StringComparison.Ordinal)) _events.Enqueue(new NetworkEvent(method, p, session));
     }
 
     private static bool IsChromium(IWebDriver driver)
@@ -140,11 +154,12 @@ internal class NetworkCollector
     /// </summary>
     public void Flush(IWebDriver driver, string pageId, string? actionId, TraceContext ctx)
     {
+        var to = new Recorder(driver, pageId, actionId, ctx);
         if (_cdp != null)
         {
             while (_events.TryDequeue(out var ev))
             {
-                try { Handle(driver, ev.Method, ev.Params, ev.Session, pageId, actionId, ctx); }
+                try { Handle(ev, to); }
                 catch { }
             }
             return;
@@ -162,7 +177,7 @@ internal class NetworkCollector
                 using var doc = JsonDocument.Parse(logEntry.Message);
                 var message = doc.RootElement.GetProperty("message");
                 var method = message.GetProperty("method").GetString();
-                if (method != null) Handle(driver, method, message.GetProperty("params"), null, pageId, actionId, ctx);
+                if (method != null) Handle(new NetworkEvent(method, message.GetProperty("params"), Session: null), to);
             }
             catch { }
         }
@@ -188,105 +203,105 @@ internal class NetworkCollector
         _pending.Clear();
     }
 
-    private void Handle(IWebDriver driver, string method, JsonElement p, string? session, string pageId, string? actionId, TraceContext ctx)
+    private void Handle(NetworkEvent ev, Recorder to)
     {
-        if (!method.StartsWith("Network.")) return;
-        if (!p.TryGetProperty("requestId", out var idEl)) return;
-        var cdpRequestId = idEl.GetString() ?? "";
-        var requestId = session + "/" + cdpRequestId;
-
-        switch (method)
+        if (!ev.Params.TryGetProperty("requestId", out _)) return;
+        switch (ev.Method)
         {
-            case "Network.requestWillBeSent":
-                {
-                    var request = p.GetProperty("request");
-                    var url = request.GetProperty("url").GetString() ?? "";
-                    if (url.StartsWith("data:")) return;
-
-                    // A redirect reuses the requestId: complete the previous hop first.
-                    if (_pending.TryGetValue(requestId, out var prev) && p.TryGetProperty("redirectResponse", out var redirect))
-                    {
-                        ApplyResponse(prev, redirect);
-                        Complete(prev, Num(p, "timestamp"), actionId, ctx);
-                        _pending.Remove(requestId);
-                    }
-
-                    var ts = Num(p, "timestamp");
-                    var wallMs = Num(p, "wallTime") * 1000;
-                    var entry = new TraceNetworkEntry
-                    {
-                        RequestId = ctx.Ids.NextNetworkId(),
-                        PageId = pageId,
-                        StartedDateTime = DateTimeOffset.FromUnixTimeMilliseconds((long)wallMs).ToString("o"),
-                        MonotonicTime = Clock.WallToMonotonicMs(wallMs),
-                        Method = request.GetProperty("method").GetString() ?? "GET",
-                        Url = url,
-                        RequestHeaders = Headers(request, "headers"),
-                        RequestPostData = request.TryGetProperty("postData", out var pd) ? pd.GetString() : null,
-                        ResourceType = p.TryGetProperty("type", out var type) ? type.GetString() ?? "" : "",
-                    };
-                    _pending[requestId] = new Pending { Entry = entry, CdpRequestId = cdpRequestId, Session = session, RequestTs = ts };
-                    break;
-                }
-            case "Network.responseReceived":
-                {
-                    if (!_pending.TryGetValue(requestId, out var pending)) return;
-                    ApplyResponse(pending, p.GetProperty("response"));
-                    pending.ResponseTs = Num(p, "timestamp");
-                    break;
-                }
-            case "Network.loadingFinished":
-                {
-                    if (!_pending.Remove(requestId, out var pending)) return;
-                    pending.Entry.BodySize = (long)Num(p, "encodedDataLength");
-                    CaptureBody(driver, pending, ctx);
-                    Complete(pending, Num(p, "timestamp"), actionId, ctx);
-                    break;
-                }
-            case "Network.loadingFailed":
-                {
-                    if (!_pending.Remove(requestId, out var pending)) return;
-                    pending.Entry.FailureText = p.TryGetProperty("errorText", out var err) ? err.GetString() : "Failed";
-                    Complete(pending, Num(p, "timestamp"), actionId, ctx);
-                    break;
-                }
+            case "Network.requestWillBeSent": OnRequest(ev, to); break;
+            case "Network.responseReceived": OnResponse(ev); break;
+            case "Network.loadingFinished": OnFinished(ev, to); break;
+            case "Network.loadingFailed": OnFailed(ev, to); break;
         }
     }
 
-    private void CaptureBody(IWebDriver driver, Pending pending, TraceContext ctx)
+    private void OnRequest(NetworkEvent ev, Recorder to)
+    {
+        var request = ev.Params.GetProperty("request");
+        var url = request.GetProperty("url").GetString() ?? "";
+        if (url.StartsWith("data:", StringComparison.Ordinal)) return;
+
+        // A redirect reuses the requestId: complete the previous hop first.
+        if (_pending.TryGetValue(ev.Key, out var previous) && ev.Params.TryGetProperty("redirectResponse", out var redirect))
+        {
+            ApplyResponse(previous, redirect);
+            Complete(previous, ev.Timestamp, to);
+            _pending.Remove(ev.Key);
+        }
+
+        var wallMs = Num(ev.Params, "wallTime") * 1000;
+        var entry = new TraceNetworkEntry
+        {
+            RequestId = to.Trace.Ids.NextNetworkId(),
+            PageId = to.PageId,
+            StartedDateTime = DateTimeOffset.FromUnixTimeMilliseconds((long)wallMs).ToString("o"),
+            MonotonicTime = Clock.WallToMonotonicMs(wallMs),
+            Method = request.GetProperty("method").GetString() ?? "GET",
+            Url = url,
+            RequestHeaders = Headers(request, "headers"),
+            RequestPostData = request.TryGetProperty("postData", out var data) ? data.GetString() : null,
+            ResourceType = ev.Params.TryGetProperty("type", out var type) ? type.GetString() ?? "" : "",
+        };
+        _pending[ev.Key] = new Pending { Entry = entry, CdpRequestId = ev.RequestId, Session = ev.Session, RequestTs = ev.Timestamp };
+    }
+
+    private void OnResponse(NetworkEvent ev)
+    {
+        if (!_pending.TryGetValue(ev.Key, out var pending)) return;
+        ApplyResponse(pending, ev.Params.GetProperty("response"));
+        pending.ResponseTs = ev.Timestamp;
+    }
+
+    private void OnFinished(NetworkEvent ev, Recorder to)
+    {
+        if (!_pending.Remove(ev.Key, out var pending)) return;
+        pending.Entry.BodySize = (long)Num(ev.Params, "encodedDataLength");
+        CaptureBody(pending, to);
+        Complete(pending, ev.Timestamp, to);
+    }
+
+    private void OnFailed(NetworkEvent ev, Recorder to)
+    {
+        if (!_pending.Remove(ev.Key, out var pending)) return;
+        pending.Entry.FailureText = ev.Params.TryGetProperty("errorText", out var error) ? error.GetString() : "Failed";
+        Complete(pending, ev.Timestamp, to);
+    }
+
+    private void CaptureBody(Pending pending, Recorder to)
     {
         var e = pending.Entry;
         if (!BodyResourceTypes.Contains(e.ResourceType)) return;
         if (e.Status < 200 || e.Status >= 300 || e.BodySize > MaxBodyBytes) return;
         try
         {
-            string? body;
-            bool base64;
-            if (_cdp is { } cdp)
-            {
-                // In the tab's own session: Network is enabled there, not in the driver's CDP session.
-                var result = cdp.Send("Network.getResponseBody",
-                    new JsonObject { ["requestId"] = pending.CdpRequestId }, pending.Session);
-                if (!result.TryGetProperty("body", out var b)) return;
-                body = b.GetString();
-                base64 = result.TryGetProperty("base64Encoded", out var enc) && enc.ValueKind == JsonValueKind.True;
-            }
-            else
-            {
-                if (driver is not ChromiumDriver chromium) return;
-                var result = chromium.ExecuteCdpCommand("Network.getResponseBody",
-                    new Dictionary<string, object?> { ["requestId"] = pending.CdpRequestId }) as Dictionary<string, object>;
-                body = result?.GetValueOrDefault("body") as string;
-                base64 = result?.GetValueOrDefault("base64Encoded") is true;
-            }
-            if (body == null) return;
-            var bytes = base64 ? Convert.FromBase64String(body) : System.Text.Encoding.UTF8.GetBytes(body);
-            if (bytes.Length > MaxBodyBytes) return;
-            var extension = ExtensionFor(e.MimeType.Split(';')[0].Trim());
-            if (e.ResourceType == "Stylesheet") extension = ".css";
-            e.BodySha1 = ctx.Resources.SaveBytes("body", extension, bytes);
+            var bytes = _cdp is { } cdp ? ReadBody(cdp, pending) : ReadBody(to.Driver, pending);
+            if (bytes == null || bytes.Length > MaxBodyBytes) return;
+            var extension = e.ResourceType == "Stylesheet" ? ".css" : ExtensionFor(e.MimeType.Split(';')[0].Trim());
+            e.BodySha1 = to.Trace.Resources.SaveBytes("body", extension, bytes);
         }
         catch { /* evicted or unavailable; omit the missing asset */ }
+    }
+
+    /// <summary>Asks in the tab's own session: Network is enabled there, not in the driver's CDP session.</summary>
+    private static byte[]? ReadBody(CdpConnection cdp, Pending pending)
+    {
+        var result = cdp.Send("Network.getResponseBody", new JsonObject { ["requestId"] = pending.CdpRequestId }, pending.Session);
+        if (!result.TryGetProperty("body", out var body)) return null;
+        return Decode(body.GetString(), result.TryGetProperty("base64Encoded", out var encoded) && encoded.ValueKind == JsonValueKind.True);
+    }
+
+    private static byte[]? ReadBody(IWebDriver driver, Pending pending)
+    {
+        if (driver is not ChromiumDriver chromium) return null;
+        var result = chromium.ExecuteCdpCommand("Network.getResponseBody",
+            new Dictionary<string, object?> { ["requestId"] = pending.CdpRequestId }) as Dictionary<string, object>;
+        return Decode(result?.GetValueOrDefault("body") as string, result?.GetValueOrDefault("base64Encoded") is true);
+    }
+
+    private static byte[]? Decode(string? body, bool base64)
+    {
+        if (body == null) return null;
+        return base64 ? Convert.FromBase64String(body) : System.Text.Encoding.UTF8.GetBytes(body);
     }
 
     private static string ExtensionFor(string mimeType) => mimeType.ToLowerInvariant() switch
@@ -323,7 +338,7 @@ internal class NetworkCollector
         }
     }
 
-    private static void Complete(Pending pending, double endTs, string? actionId, TraceContext ctx)
+    private static void Complete(Pending pending, double endTs, Recorder to)
     {
         var e = pending.Entry;
         var startOfBody = pending.ResponseTs > 0 ? pending.ResponseTs : pending.RequestTs;
@@ -331,8 +346,8 @@ internal class NetworkCollector
         var total = Math.Max(0, (endTs - pending.RequestTs) * 1000);
         // Anything not explained by send/wait/receive is queueing, DNS, connect, etc.
         e.Timings.Blocked = Math.Max(0, total - e.Timings.Send - e.Timings.Wait - e.Timings.Receive);
-        e.ActionId = actionId;
-        ctx.AddNetworkEntry(e);
+        e.ActionId = to.ActionId;
+        to.Trace.AddNetworkEntry(e);
     }
 
     private static Dictionary<string, string> Headers(JsonElement parent, string name)

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Compare runs** of the same test or script, from two up to 20: `TraceViewer.Compare(a, b)` or `Compare(files)`, **Compare…** in the list of `TraceViewer.Open(folder)`, or `TraceViewer.ExportComparison(...)` for a self-contained HTML file. Two runs are shown side by side, with marks at the steps where the DOM, screenshot, network, console, results or errors differ. With more, an overview shows which steps differ in which run.
+- **Add traces in the browser:** drop `.trace.zip` files on the page of `TraceViewer.Open(folder)`, or on the empty one of `TraceViewer.Open()`.
+- Keys such as `Keys.Enter` have a name in the viewer: `"tea[Enter]"` instead of an empty box.
+- **Fixed: the arrows in the viewer's DOM tree** didn't collapse anything.
+- **Fixed: info messages from the console** had no colour in the viewer when the test ran on a computer set to Turkish.
+
 ## 0.1.0-preview.3 - 2026-12-26
 
 - **View a whole run later:** `TraceViewer.Open(folder)` lists the runs in a folder in your browser, failed tests first, and opens any trace.

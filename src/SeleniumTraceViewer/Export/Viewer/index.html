@@ -53,6 +53,32 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 .error{grid-column:2/-1;color:var(--err);font-size:12px;font-family:Consolas,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .empty{padding:32px 12px;color:var(--muted);text-align:center}
+.test{position:relative}
+.test>button{display:block;position:absolute;right:10px;bottom:5px;padding:1px 8px;font-size:12px;background:var(--bg);opacity:0}
+.test:hover>button,.test>button:focus-visible{opacity:1}
+dialog{width:min(720px,calc(100vw - 32px));max-height:min(640px,calc(100vh - 32px));margin:auto;padding:0;background:var(--bg);color:var(--text);border:1px solid var(--border-2);border-radius:8px;box-shadow:0 8px 30px #0005}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:#0006}
+#pick-head{padding:12px 14px;border-bottom:1px solid var(--border);display:grid;grid-template-columns:1fr auto;gap:8px}
+#pick-head h2{font-size:13px;overflow-wrap:anywhere}
+#pick-search{grid-column:1/-1;background:var(--input-bg);border:1px solid var(--border-2);border-radius:4px;padding:4px 8px}
+#pick-list{overflow:auto;list-style:none}
+#pick-list h3{font-size:11px;font-weight:600;color:var(--muted);padding:10px 14px 4px}
+#pick-list a{flex:1;min-width:0;display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:2px 10px;padding:7px 14px 7px 10px;color:inherit;text-decoration:none}
+#pick-list a:hover{background:var(--hover)}
+#pick-list li{display:flex;align-items:stretch;border-bottom:1px solid var(--border)}
+#pick-list li.empty,#pick-list li.section{display:block;border:0}
+#pick-list li.section{display:flex;align-items:baseline;justify-content:space-between;padding-right:14px}
+#pick-list li.section button{border:0;padding:0 4px;font-size:12px;color:var(--accent)}
+#pick-list label{display:flex;align-items:center;padding:0 0 0 14px;cursor:pointer}
+#pick-foot{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid var(--border);color:var(--muted)}
+#pick-foot span{margin-right:auto}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600}
+button.main:hover{background:var(--accent);filter:brightness(1.1)}
+button:disabled{opacity:.5;cursor:default}
+body.dropping::after{content:'Drop .trace.zip files to add them';position:fixed;inset:10px;z-index:9;display:flex;align-items:center;justify-content:center;font-size:18px;background:color-mix(in srgb,var(--bg) 88%,transparent);border:2px dashed var(--accent);border-radius:10px;pointer-events:none}
+#problems{padding:8px 12px;border-bottom:1px solid var(--border);color:var(--err);white-space:pre-line;overflow-wrap:anywhere}
+@media (hover:none){.test>button{opacity:1}}
 @media (max-width:760px){
   body{height:auto}
   #layout{flex-direction:column}
@@ -66,9 +92,12 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 <header>
   <h1>Selenium traces</h1>
   <span id="note" role="status" class="run-when"></span>
+  <button id="add">Add traces…</button>
+  <input id="files" type="file" accept=".zip" multiple hidden>
   <button id="refresh">Refresh</button>
   <button id="theme" aria-label="Switch between light and dark">◐</button>
 </header>
+<div id="problems" role="alert" hidden></div>
 <div id="layout">
   <nav id="runs" aria-label="Test runs"></nav>
   <main>
@@ -82,6 +111,19 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
     <ul id="tests"></ul>
   </main>
 </div>
+<dialog id="pick" aria-labelledby="pick-title">
+  <div id="pick-head">
+    <h2 id="pick-title"></h2>
+    <button id="pick-close">Close</button>
+    <input id="pick-search" type="search" autofocus placeholder="Search all traces: run, test, browser" aria-label="Search all traces">
+  </div>
+  <ul id="pick-list"></ul>
+  <div id="pick-foot">
+    <span id="pick-count" role="status"></span>
+    <button id="pick-add">Add traces…</button>
+    <button id="pick-go" class="main">Compare</button>
+  </div>
+</dialog>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -145,7 +187,7 @@ function render() {
     return words.every(w => text.includes(w));
   });
   $('tests').replaceChildren(...shown.map(renderTest));
-  if (!shown.length) $('tests').append(el('li', 'empty', run ? 'No tests match.' : 'No traces found.'));
+  if (!shown.length) $('tests').append(el('li', 'empty', run ? 'No tests match.' : 'No traces yet. Drop .trace.zip files here, or use “Add traces…”.'));
 }
 
 function renderTest(t) {
@@ -167,7 +209,124 @@ function renderTest(t) {
     error.title = t.error;
     box.append(error);
   }
+  if (t.key && t.status !== 'unreadable' && tests.some(o => canCompare(t, o))) {
+    const compare = el('button', '', 'Compare…');
+    compare.title = 'Compare with other traces, for example of runs that passed';
+    compare.onclick = () => openPicker(t);
+    row.append(compare);
+  }
   return row;
+}
+
+// ── Choosing the traces to compare ──
+const MAX_COMPARED = 20; // as in TraceArchive
+const canCompare = (t, o) => o !== t && !!o.key && o.status !== 'unreadable';
+const sameTest = (t, o) => o.className === t.className && o.testName === t.testName && o.recordingName === t.recordingName;
+let picked = null;
+const ticked = new Set(); // keys of the traces to compare with it
+
+function openPicker(t, others = []) {
+  picked = t;
+  ticked.clear();
+  for (const o of others) ticked.add(o.key);
+  $('pick-title').textContent = 'Compare ' + [t.testId, t.testName, t.recordingName].filter(Boolean).join(' · ') + ` (${t.runId ?? t.folder}) with`;
+  $('pick-search').value = '';
+  renderPicker();
+  if (!$('pick').open) $('pick').showModal();
+}
+
+// On the left goes the oldest one that passed, else the oldest. The others follow in the order they ran.
+function comparePage(list) {
+  const byTime = [...list].sort((a, b) => time(a) - time(b)), first = byTime.find(t => !broken(t)) || byTime[0];
+  return '/compare/' + [first, ...byTime.filter(t => t !== first)].map(t => t.key).join('/');
+}
+
+function renderPicker() {
+  const t = picked, words = $('pick-search').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const others = tests.filter(o => canCompare(t, o)).filter(o => {
+    const text = [o.testId, o.className, o.testName, o.recordingName, o.browser, o.status, o.runId ?? o.folder].join(' ').toLowerCase();
+    return words.every(w => text.includes(w));
+  });
+  // The likely baselines first: passed if this one failed, then the same test ID and browser, then the latest.
+  const rank = o => (broken(t) && o.status === 'passed' ? 4 : 0) + (o.testId === t.testId ? 2 : 0) + (o.browser === t.browser ? 1 : 0);
+  const sorted = list => list.sort((a, b) => rank(b) - rank(a) || time(b) - time(a));
+  const same = sorted(others.filter(o => sameTest(t, o))), rest = sorted(others.filter(o => !sameTest(t, o)));
+  // Other tests only when asked for, when some are ticked, or when there's nothing else.
+  const all = words.length || !same.length || rest.some(o => ticked.has(o.key));
+  $('pick-list').replaceChildren(...renderPicks(t, 'Same test', same), ...(all ? renderPicks(t, 'Other tests', rest) : []));
+  if (!$('pick-list').children.length) $('pick-list').append(el('li', 'empty', words.length ? 'No traces match.' : 'No other traces. Add some to compare with.'));
+  renderTicked();
+}
+
+function renderTicked() {
+  const n = ticked.size;
+  $('pick-count').textContent = n + 1 > MAX_COMPARED ? `At most ${MAX_COMPARED} runs can be compared.` : n ? '' : 'Click a trace to compare with it, or tick several.';
+  $('pick-go').disabled = !n || n + 1 > MAX_COMPARED;
+  $('pick-go').textContent = n ? `Compare ${n + 1} runs` : 'Compare';
+}
+
+function renderPicks(t, title, list) {
+  if (!list.length) return [];
+  const shown = list.slice(0, 200), head = el('li', 'section');
+  head.append(el('h3', '', title));
+  if (title === 'Same test' && shown.length > 1) {
+    const all = head.appendChild(el('button', '', 'Tick the latest ' + Math.min(shown.length, MAX_COMPARED - 1)));
+    if (shown.length < MAX_COMPARED) all.textContent = 'Tick all ' + shown.length;
+    all.onclick = () => {
+      ticked.clear();
+      for (const o of [...shown].sort((a, b) => time(b) - time(a)).slice(0, MAX_COMPARED - 1)) ticked.add(o.key);
+      renderPicker();
+    };
+  }
+  return [head, ...shown.map(o => renderPick(t, o))];
+}
+
+function renderPick(t, o) {
+  const row = el('li'), label = row.appendChild(el('label')), box = label.appendChild(el('input')), a = row.appendChild(el('a'));
+  box.type = 'checkbox';
+  box.checked = ticked.has(o.key);
+  box.setAttribute('aria-label', 'Compare with ' + (o.runId ?? o.folder));
+  box.onchange = () => { if (box.checked) ticked.add(o.key); else ticked.delete(o.key); renderTicked(); };
+  a.href = comparePage([t, o]);
+  const mark = el('span', 'mark ' + o.status, { failed: '✕', skipped: '–' }[o.status] || '✓');
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', o.status);
+  const name = el('span', 'name');
+  name.append(el('b', '', o.runId ?? o.folder));
+  if (o.testId && o.testId !== t.testId) name.append(' ', el('span', 'id', o.testId));
+  if (!sameTest(t, o)) name.append(' ', el('span', 'class', [o.className, o.testName, o.recordingName].filter(Boolean).join(' › ')));
+  a.append(mark, name, el('span', 'side', [o.browser, clock(time(o))].filter(Boolean).join(' · ')));
+  a.title = o.file;
+  return row;
+}
+
+// ── Adding traces from other places, such as downloaded from a CI run ──
+async function addFiles(list) {
+  const files = [...list], problems = [], keys = [];
+  if (!files.length) return;
+  $('add').disabled = $('pick-add').disabled = true;
+  for (const [i, file] of files.entries()) {
+    $('note').textContent = `Adding ${i + 1} of ${files.length}…`;
+    try {
+      const response = await fetch('/api/traces', { method: 'POST', body: file, headers: { 'Content-Type': 'application/zip', 'X-File-Name': encodeURIComponent(file.name) } });
+      if (response.ok) keys.push((await response.json()).key);
+      else problems.push(`${file.name}: ${await response.text()}`);
+    } catch { problems.push(`${file.name}: couldn’t be added. Is the program that opened this page still running?`); }
+  }
+  $('add').disabled = $('pick-add').disabled = false;
+  $('problems').hidden = !problems.length;
+  $('problems').textContent = problems.join('\n');
+  await load();
+  const added = [...new Set(keys)].map(k => tests.find(t => t.key === k)).filter(Boolean);
+  if (!added.length) { if ($('pick').open) $('pick').close(); return; }
+  if ($('pick').open) {
+    for (const t of added) if (canCompare(picked, t)) ticked.add(t.key);
+    renderPicker();
+    return;
+  }
+  Object.assign(state, { run: runs.find(r => r.tests.includes(added[0])).key, status: '', q: $('search').value = '' });
+  update();
+  if (added.length > 1) openPicker(added[0], added.slice(1));
 }
 
 function update() {
@@ -208,7 +367,33 @@ $('search').value = state.q;
 $('search').oninput = e => { state.q = e.target.value; update(); };
 $('filters').onclick = e => { if (e.target.dataset.status != null) { state.status = e.target.dataset.status; update(); } };
 $('refresh').onclick = load;
-load();
+$('add').onclick = $('pick-add').onclick = () => $('files').click();
+$('files').onchange = async e => { await addFiles(e.target.files); e.target.value = ''; };
+const hasFiles = e => [...e.dataTransfer?.types || []].includes('Files');
+let over = 0; // entering a child element comes before leaving its parent
+document.addEventListener('dragenter', e => { if (hasFiles(e)) { over++; document.body.classList.add('dropping'); } });
+document.addEventListener('dragleave', e => { if (hasFiles(e) && --over <= 0) { over = 0; document.body.classList.remove('dropping'); } });
+document.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  over = 0;
+  document.body.classList.remove('dropping');
+  addFiles(e.dataTransfer.files);
+});
+$('pick-go').onclick = () => { location.href = comparePage([picked, ...tests.filter(t => ticked.has(t.key))]); };
+$('pick-search').oninput = renderPicker;
+$('pick-close').onclick = () => $('pick').close();
+$('pick').onclick = e => { if (e.target === $('pick')) $('pick').close(); };
+// "Change runs…" on the comparison comes back here with its traces.
+const again = (params.get('compare') || '').split(',').filter(Boolean);
+load().then(() => {
+  const list = again.map(k => tests.find(t => t.key === k)).filter(Boolean);
+  if (!list.length) return;
+  state.run = runs.find(r => r.tests.includes(list[0])).key;
+  update();
+  openPicker(list[0], list.slice(1));
+});
 </script>
 </body>
 </html>

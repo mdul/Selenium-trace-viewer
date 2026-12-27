@@ -1,11 +1,13 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace SeleniumTraceViewer.Export;
 
 /// <summary>
-/// Builds the single-file HTML viewer from the embedded Viewer/viewer.{html,css,js} templates.
-/// The trace JSON and every resource (as data: URLs) are inlined, because a page opened from
+/// Builds the single-file HTML viewer, and the page that compares traces, from the embedded
+/// templates in Export/Viewer. The trace JSON and every resource (as data: URLs) are inlined, because a page opened from
 /// file:// can't fetch neighbouring files and a single file is easiest to attach or share.
 /// </summary>
 internal static class HtmlViewerGenerator
@@ -35,47 +37,69 @@ internal static class HtmlViewerGenerator
             files.Select(f => (TraceArchive.ResourcePrefix + Path.GetFileName(f), (Func<byte[]>)(() => File.ReadAllBytes(f)))));
     }
 
-    private static readonly string[] Placeholders = ["/*__VIEWER_CSS__*/", "/*__TRACE_JSON__*/", "/*__RESOURCES__*/", "/*__VIEWER_JS__*/"];
+    /// <summary>Writes the page that compares traces. The first is the baseline.</summary>
+    public static void WriteComparison(TextWriter output, IReadOnlyList<(string File, TraceArchive.OpenTrace Trace)> runs)
+        => Fill(output, "compare.html", new()
+        {
+            ["VIEWER_CSS"] = w => w.Write(ReadTemplate("viewer.css")),
+            ["COMPARE_CSS"] = w => w.Write(ReadTemplate("compare.css")),
+            ["TRACES"] = w =>
+            {
+                foreach (var (file, trace) in runs)
+                {
+                    w.Write($"<script type=\"application/json\" class=\"trace\" data-file=\"{WebUtility.HtmlEncode(file)}\">");
+                    w.Write(EscapeForScript(trace.Json));
+                    w.Write("</script><script type=\"application/json\">");
+                    WriteResources(w, trace.Resources);
+                    w.Write("</script>\n");
+                }
+            },
+            ["TRACE_JS"] = w => w.Write(ReadTemplate("trace.js")),
+            ["DIFF_JS"] = w => w.Write(ReadTemplate("diff.js")),
+            ["COMPARE_JS"] = w => w.Write(ReadTemplate("compare.js")),
+        });
 
     private static void WriteTo(TextWriter output, Action<TextWriter> writeTraceJson, IEnumerable<(string Key, Func<byte[]> Bytes)> resources)
-    {
-        var template = ReadTemplate("viewer.html").Replace("__NONCE__", Guid.NewGuid().ToString("N"));
-        var position = 0;
-        while (true)
+        => Fill(output, "viewer.html", new()
         {
-            // The next placeholder in the template, whatever order they're in.
-            var next = Placeholders
-                .Select(p => (Name: p, Index: template.IndexOf(p, position, StringComparison.Ordinal)))
-                .Where(p => p.Index >= 0)
-                .OrderBy(p => p.Index)
-                .FirstOrDefault();
-            if (next.Name == null) break;
+            ["VIEWER_CSS"] = w => w.Write(ReadTemplate("viewer.css")),
+            ["TRACE_JSON"] = writeTraceJson,
+            ["RESOURCES"] = w => WriteResources(w, resources),
+            ["TRACE_JS"] = w => w.Write(ReadTemplate("trace.js")),
+            ["VIEWER_JS"] = w => w.Write(ReadTemplate("viewer.js")),
+        });
 
-            output.Write(template.Substring(position, next.Index - position));
-            switch (next.Name)
-            {
-                case "/*__VIEWER_CSS__*/": output.Write(ReadTemplate("viewer.css")); break;
-                case "/*__VIEWER_JS__*/": output.Write(ReadTemplate("viewer.js")); break;
-                case "/*__TRACE_JSON__*/": writeTraceJson(output); break;
-                case "/*__RESOURCES__*/":
-                    output.Write('{');
-                    var first = true;
-                    foreach (var (key, bytes) in resources)
-                    {
-                        if (!first) output.Write(',');
-                        first = false;
-                        output.Write('"');
-                        output.Write(JsonEncodedText.Encode(key).ToString());
-                        output.Write("\":\"data:");
-                        output.Write(MimeTypeFor(key)); output.Write(";base64,");
-                        output.Write(Convert.ToBase64String(bytes())); output.Write('"');
-                    }
-                    output.Write('}');
-                    break;
-            }
-            position = next.Index + next.Name.Length;
+    private static readonly Regex Placeholder = new(@"/\*__([A-Z_]+)__\*/", RegexOptions.CultureInvariant);
+
+    /// <summary>Copies the template, writing each <c>/*__NAME__*/</c> with its part. What the parts contain isn't looked at.</summary>
+    private static void Fill(TextWriter output, string templateName, Dictionary<string, Action<TextWriter>> parts)
+    {
+        var template = ReadTemplate(templateName).Replace("__NONCE__", Guid.NewGuid().ToString("N"));
+        var position = 0;
+        foreach (Match placeholder in Placeholder.Matches(template))
+        {
+            output.Write(template.Substring(position, placeholder.Index - position));
+            parts[placeholder.Groups[1].Value](output);
+            position = placeholder.Index + placeholder.Length;
         }
         output.Write(template.Substring(position));
+    }
+
+    private static void WriteResources(TextWriter output, IEnumerable<(string Key, Func<byte[]> Bytes)> resources)
+    {
+        output.Write('{');
+        var first = true;
+        foreach (var (key, bytes) in resources)
+        {
+            if (!first) output.Write(',');
+            first = false;
+            output.Write('"');
+            output.Write(JsonEncodedText.Encode(key).ToString());
+            output.Write("\":\"data:");
+            output.Write(MimeTypeFor(key)); output.Write(";base64,");
+            output.Write(Convert.ToBase64String(bytes())); output.Write('"');
+        }
+        output.Write('}');
     }
 
     // Keeps "</script>", "<!--" and the like in trace data from ending the script element. '<'

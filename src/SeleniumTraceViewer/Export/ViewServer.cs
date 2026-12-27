@@ -6,18 +6,21 @@ using System.Text.Json;
 namespace SeleniumTraceViewer.Export;
 
 /// <summary>
-/// Serves the list of tests and each trace's viewer to a browser on this computer. Viewers are made
-/// when they're opened, so nothing is written next to the traces.
+/// Serves the list of tests, each trace's viewer and comparisons to a browser on this computer. Pages are made
+/// when they're opened, so nothing is written next to the traces. Traces added in the browser are kept until the
+/// server stops (see <see cref="AddedTraces"/>).
 /// </summary>
 internal sealed class ViewServer : IDisposable
 {
     private readonly HttpListener _listener;
     private readonly TraceIndex _index;
+    private readonly AddedTraces _added;
     private volatile bool _stopped;
 
     public Uri Address { get; }
 
-    private ViewServer(HttpListener listener, Uri address, TraceIndex index) => (_listener, Address, _index) = (listener, address, index);
+    private ViewServer(HttpListener listener, Uri address, TraceIndex index)
+        => (_listener, Address, _index, _added) = (listener, address, index, new AddedTraces(index));
 
     /// <summary>Starts listening, on any free port if <paramref name="port"/> is 0.</summary>
     public static ViewServer Start(TraceIndex index, int port = 0)
@@ -72,6 +75,8 @@ internal sealed class ViewServer : IDisposable
             // Another host name means a website has pointed its own name at this computer to read traces.
             if (!string.Equals(request.Headers["Host"], Address.Authority, StringComparison.OrdinalIgnoreCase))
                 Send(response, 403, "text/plain", "Open " + Address);
+            else if (request.HttpMethod == "POST" && request.Url!.AbsolutePath == "/api/traces")
+                AddTrace(request, response);
             else if (request.HttpMethod != "GET")
                 Send(response, 405, "text/plain", "Not supported");
             else
@@ -91,15 +96,46 @@ internal sealed class ViewServer : IDisposable
 
     private void Route(string path, HttpListenerResponse response)
     {
-        const string trace = "/trace/";
+        const string trace = "/trace/", compare = "/compare/";
         if (path == "/")
             Send(response, 200, "text/html", IndexPage);
         else if (path == "/api/tests")
             Send(response, 200, "application/json", ListTests());
         else if (path.StartsWith(trace, StringComparison.Ordinal) && _index.FileFor(path[trace.Length..]) is { } file)
-            SendViewer(response, file);
+            SendPage(response, open => TraceArchive.ExportHtml(file, open), file);
+        else if (path.StartsWith(compare, StringComparison.Ordinal) && FilesFor(path[compare.Length..].Split('/')) is { } files)
+            SendPage(response, open => TraceArchive.ExportComparison(files, open), string.Join("\n", files));
         else
             Send(response, 404, "text/plain", "Not found. The trace may have been moved or deleted: go back and refresh the list.");
+    }
+
+    /// <summary>The files to compare, or null if there are too few or too many, or one isn't in the list.</summary>
+    private string[]? FilesFor(string[] keys)
+    {
+        if (keys.Length is < 2 or > TraceArchive.MaxCompared) return null;
+        var files = keys.Select(_index.FileFor).OfType<string>().ToArray();
+        return files.Length == keys.Length ? files : null;
+    }
+
+    /// <summary>Saves a trace that was chosen or dropped in the browser, and answers with its key.</summary>
+    private void AddTrace(HttpListenerRequest request, HttpListenerResponse response)
+    {
+        // Any website can send a request here, but the browser says which one it was.
+        if (request.Headers["Origin"] != Address.GetLeftPart(UriPartial.Authority))
+        {
+            Send(response, 403, "text/plain", "Open " + Address);
+            return;
+        }
+
+        try
+        {
+            var file = _added.Save(request.InputStream, Uri.UnescapeDataString(request.Headers["X-File-Name"] ?? ""));
+            Send(response, 200, "application/json", $"{{\"key\":\"{_index.ListedKeyFor(file)}\"}}");
+        }
+        catch (InvalidDataException ex)
+        {
+            Send(response, 422, "text/plain", $"This isn't a trace that can be opened. ({ex.Message})");
+        }
     }
 
     private string ListTests()
@@ -114,11 +150,11 @@ internal sealed class ViewServer : IDisposable
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
-    private static void SendViewer(HttpListenerResponse response, string file)
+    private static void SendPage(HttpListenerResponse response, Action<Func<TextWriter>> write, string files)
     {
         try
         {
-            TraceArchive.ExportHtml(file, () =>
+            write(() =>
             {
                 response.ContentType = "text/html; charset=utf-8";
                 response.SendChunked = true;
@@ -127,7 +163,7 @@ internal sealed class ViewServer : IDisposable
         }
         catch (Exception ex) when (!response.SendChunked && ex is (InvalidDataException or FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException))
         {
-            Send(response, 422, "text/plain", $"This trace can't be opened: {ex.Message}\n{file}");
+            Send(response, 422, "text/plain", $"This trace can't be opened: {ex.Message}\n{files}");
         }
     }
 
@@ -152,5 +188,6 @@ internal sealed class ViewServer : IDisposable
     {
         _stopped = true;
         _listener.Close();
+        _added.Dispose();
     }
 }

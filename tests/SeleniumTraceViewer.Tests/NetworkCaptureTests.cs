@@ -99,11 +99,11 @@ public class NetworkCaptureTests
             else if (path == "/page") { Thread.Sleep(100); Answer(response, "text/html", page); }
             else if (path == "/style.css") Answer(response, "text/css", css);
             else if (path == "/echo") Answer(response, "text/plain", "ok");
-            else if (path == "/drop") { response.Abort(); return; }
             else if (path == "/never") return;
             else response.StatusCode = 404;
             response.Close();
         }, out var address);
+        var refused = FreeAddress() + "/refused"; // nobody listens there
 
         var dir = Path.Combine(Path.GetTempPath(), "stv-network-" + Guid.NewGuid().ToString("N"));
         var options = TestDrivers.HeadlessChromeOptions();
@@ -114,9 +114,9 @@ public class NetworkCaptureTests
         {
             traced = TestDrivers.Chrome(options).WithTracing(o => { o.Mode = TraceMode.On; o.SaveTo(dir); o.PrintLocation = false; });
             traced.Navigate().GoToUrl(address + "/start");
-            traced.ExecuteScript("""
+            traced.ExecuteScript($$"""
                 fetch('/never');
-                Promise.allSettled([fetch('/echo', { method: 'POST', body: 'n=1' }).then(r => r.text()), fetch('/missing'), fetch('/drop')])
+                Promise.allSettled([fetch('/echo', { method: 'POST', body: 'n=1' }).then(r => r.text()), fetch('/missing'), fetch('{{refused}}')])
                     .then(() => window.settled = true);
                 """);
             new WebDriverWait(traced.WrappedDriver, TimeSpan.FromSeconds(10))
@@ -138,8 +138,9 @@ public class NetworkCaptureTests
                 Assert.That(Entry("/echo").RequestPostData, Is.EqualTo("n=1"));
                 Assert.That(Entry("/echo").FailureText, Is.Null);
                 Assert.That(Entry("/missing").Status, Is.EqualTo(404));
-                Assert.That(Entry("/drop").FailureText, Does.StartWith("net::ERR_"));
-                Assert.That(Entry("/drop").Status, Is.EqualTo(0));
+                var failed = traced.Context.NetworkEntries.Single(e => e.Url == refused);
+                Assert.That(failed.FailureText, Does.StartWith("net::ERR_"));
+                Assert.That(failed.Status, Is.EqualTo(0));
                 Assert.That(Entry("/never").FailureText, Is.EqualTo("Pending at end of trace"));
                 Assert.That(entries.Select(e => e.ActionId), Has.None.Null);
                 Assert.That(entries.Select(e => e.RequestId), Is.Unique);
@@ -167,13 +168,18 @@ public class NetworkCaptureTests
         response.OutputStream.Write(bytes, 0, bytes.Length);
     }
 
-    /// <summary>A website on a free port of this computer.</summary>
-    private static IDisposable Site(Action<string, HttpListenerResponse> answer, out string address)
+    private static string FreeAddress()
     {
         var probe = new TcpListener(IPAddress.Loopback, 0);
         probe.Start();
-        address = $"http://127.0.0.1:{((IPEndPoint)probe.LocalEndpoint).Port}";
-        probe.Stop();
+        try { return $"http://127.0.0.1:{((IPEndPoint)probe.LocalEndpoint).Port}"; }
+        finally { probe.Stop(); }
+    }
+
+    /// <summary>A website on a free port of this computer.</summary>
+    private static IDisposable Site(Action<string, HttpListenerResponse> answer, out string address)
+    {
+        address = FreeAddress();
         var listener = new HttpListener();
         listener.Prefixes.Add(address + "/");
         listener.Start();

@@ -109,6 +109,57 @@ public class TracingBehaviorTests
         Assert.That(Directory.Exists(workDir), Is.False, "the work folder is removed after saving");
     }
 
+    private sealed class Storage(Func<StoredTrace?> save) : ITraceStorage
+    {
+        public Task<StoredTrace> SaveAsync(TraceArtifact artifact, CancellationToken cancellationToken = default) => Task.FromResult(save()!);
+    }
+
+    private TracedDriver RecordAndQuit(Action<TraceOptions> configure)
+    {
+        var driver = Start(o => { o.Mode = TraceMode.On; configure(o); });
+        driver.Navigate().GoToUrl("data:text/html,<p>saved</p>");
+        driver.Quit();
+        return driver;
+    }
+
+    [Test]
+    public void SavingFails_TheTestGoesOn_AndTheTraceStaysInTheWorkFolder()
+    {
+        var driver = RecordAndQuit(o => o.UseStorage(new Storage(() => throw new IOException("disk full"))));
+        var workDir = Path.GetDirectoryName(driver.Context.DomDir)!;
+        try
+        {
+            Assert.That(driver.Trace.SaveError?.Message, Is.EqualTo("disk full"));
+            Assert.That(driver.Trace.Result, Is.Null);
+            Assert.That(driver.Trace.SavedTraces, Is.Empty);
+            using var zip = ZipFile.OpenRead(Path.Combine(workDir, "trace.zip"));
+            Assert.That(zip.Entries.Select(e => e.FullName), Is.SupersetOf(new[] { "trace.json", "metadata.json" }));
+        }
+        finally { Directory.Delete(workDir, true); }
+    }
+
+    [Test]
+    public void SavingFails_TheRecordOfTheTestSaysWhy()
+    {
+        var calls = 0;
+        var driver = RecordAndQuit(o => o.SaveTo(_ => calls++ == 0 ? throw new IOException("disk full") : _dir));
+        Directory.Delete(Path.GetDirectoryName(driver.Context.DomDir)!, true);
+
+        Assert.That(SavedFiles(), Is.Empty);
+        var record = File.ReadAllText(Directory.GetFiles(_dir, "*" + FileSystemTraceStorage.RecordsExtension).Single());
+        Assert.That(record, Does.Contain("\"saveError\":\"disk full\""));
+    }
+
+    [Test]
+    public void AStorageThatKeepsNothing_IsNotAnError()
+    {
+        var driver = RecordAndQuit(o => o.UseStorage(new Storage(() => null)));
+        Assert.That(driver.Trace.SaveError, Is.Null);
+        Assert.That(driver.Trace.Result, Is.Null);
+        Assert.That(driver.Trace.SavedTraces, Is.Empty);
+        Assert.That(Directory.Exists(Path.GetDirectoryName(driver.Context.DomDir)), Is.False, "the work folder is removed");
+    }
+
     [Test]
     public void OffMode_RecordsNothing_AndDriverStillWorks()
     {

@@ -14,7 +14,7 @@ namespace SeleniumTraceViewer.Tests;
 /// </summary>
 [TestFixture]
 [Category("Offline")]
-[NonParallelizable] // one test switches the DevTools connection off for the process
+[NonParallelizable] // some tests change DevTools settings for the whole process
 public class DialogTests
 {
     private readonly List<IWebDriver> _drivers = new();
@@ -178,6 +178,15 @@ public class DialogTests
     [TestCase(true)]
     [TestCase(false)]
     public void ChromeDriverIsOnlyAskedWhenADialogMayBeOpen(bool network)
+    {
+        // A busy machine can keep the page from answering in time, and then asking ChromeDriver is right.
+        var replyTimeout = DevToolsTabs.ReplyTimeout;
+        DevToolsTabs.ReplyTimeout = TimeSpan.FromSeconds(10);
+        try { AssertChromeDriverIsOnlyAskedWhenADialogMayBeOpen(network); }
+        finally { DevToolsTabs.ReplyTimeout = replyTimeout; }
+    }
+
+    private void AssertChromeDriverIsOnlyAskedWhenADialogMayBeOpen(bool network)
     {
         var driver = OpenPage(configure: o => o.CaptureNetwork = network);
         IEnumerable<string?> AskedDuring(Action steps)

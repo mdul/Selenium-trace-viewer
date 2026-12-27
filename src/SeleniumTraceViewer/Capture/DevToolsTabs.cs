@@ -11,8 +11,10 @@ namespace SeleniumTraceViewer.Capture;
 /// </summary>
 internal sealed class DevToolsTabs
 {
-    private static readonly TimeSpan ReplyTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan ScreenshotTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long the page gets to answer before the driver is asked instead. Only tests change it.</summary>
+    internal static TimeSpan ReplyTimeout { get; set; } = TimeSpan.FromMilliseconds(250);
 
     private readonly ConcurrentDictionary<string, Tab> _tabs = new(); // by CDP target id
 

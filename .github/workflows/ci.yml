@@ -13,21 +13,26 @@ jobs:
   test:
     # The library's own tests (unit + offline browser tests on headless Chrome), on the oldest
     # and the newest Selenium it supports. 4.44 is the minimum: Selenium renamed its assemblies there.
-    # Windows runs net48 and net10.0. Ubuntu runs net10.0.
-    name: Tests (${{ matrix.os }}, Selenium ${{ matrix.selenium }})
+    # Windows runs net48 and net10.0, each on its own machine: together they start twice as many
+    # browsers at once, and share the temporary folder. Ubuntu runs net10.0.
+    name: Tests (${{ matrix.os }}, ${{ matrix.framework == 'net48' && '.NET Framework, ' || matrix.os == 'windows-latest' && '.NET, ' || '' }}Selenium ${{ matrix.selenium }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        framework: [net10.0, net48]
         selenium: ['4.44.0', '4.55.0']
+        exclude:
+          - os: ubuntu-latest
+            framework: net48
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - name: Build
-        run: dotnet build tests/SeleniumTraceViewer.Tests -c Release -p:SeleniumVersion=${{ matrix.selenium }}
+        run: dotnet build tests/SeleniumTraceViewer.Tests -c Release -f ${{ matrix.framework }} -p:SeleniumVersion=${{ matrix.selenium }}
       - name: Start Edge once
         # On a new Ubuntu machine the first start takes about 25 s to load. Edge's own processes give up
         # after 15 s, and the first command of the first test that uses Edge then hangs for minutes.
@@ -43,13 +48,35 @@ jobs:
         env:
           # Verbose chromedriver logs (DevTools traffic included), uploaded when a test fails.
           STV_DRIVER_LOG_DIR: ${{ runner.temp }}/driver-logs
-        run: dotnet test tests/SeleniumTraceViewer.Tests -c Release --no-build -p:SeleniumVersion=${{ matrix.selenium }} --filter "Category!=Live"
+        run: >
+          dotnet test tests/SeleniumTraceViewer.Tests -c Release -f ${{ matrix.framework }} --no-build
+          -p:SeleniumVersion=${{ matrix.selenium }} --filter "Category!=Live"
+          --logger trx --results-directory "${{ runner.temp }}/test-results"
+      - name: Show failed tests
+        if: failure()
+        shell: pwsh
+        run: ./.github/Show-FailedTests.ps1 "${{ runner.temp }}/test-results"
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: driver-logs-${{ matrix.os }}-${{ matrix.selenium }}
-          path: ${{ runner.temp }}/driver-logs
+          name: driver-logs-${{ matrix.os }}-${{ matrix.framework }}-${{ matrix.selenium }}
+          path: |
+            ${{ runner.temp }}/driver-logs
+            ${{ runner.temp }}/test-results
           if-no-files-found: ignore
+
+  windows:
+    # The rules of the main branch require checks with these names: they pass when all jobs above did.
+    # Without always() they would be skipped after a failure, which GitHub counts as passed.
+    name: Tests (windows-latest, Selenium ${{ matrix.selenium }})
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        selenium: ['4.44.0', '4.55.0']
+    steps:
+      - run: test "${{ needs.test.result }}" = success
 
   pack:
     # Test the installed packages and the netstandard2.0 shared library before upload.

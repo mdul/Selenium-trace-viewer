@@ -29,6 +29,7 @@ nav a {
 }
 nav a::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #ff8283 }
 nav a[href="#checkout"]::before { background: #51d6a1 }
+nav a[href="#compare"]::before { background: #c79bf2 }
 nav a:hover, .links a:hover { background: #24334c; color: white }
 nav a[aria-current] { color: #fff; background: #34445e; box-shadow: inset 0 0 0 1px #465b7b }
 .links { gap: 5px; font-size: 13px; font-weight: 550; color: #e4ecfc }
@@ -54,6 +55,7 @@ button {
   font-size: 13px;
 }
 button svg { width: 16px; height: 16px }
+button.plain svg { display: none }
 button:hover { background: #e2eafa }
 button:disabled { opacity: .55; cursor: wait }
 #jump::after { content: "→"; font-size: 16px; line-height: 1 }

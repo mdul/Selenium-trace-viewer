@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Explore three recorded Selenium tests. Replay actions, inspect DOM snapshots and debug failed NUnit tests without installing anything.">
+  <meta name="description" content="Explore recorded Selenium tests. Replay actions, inspect DOM snapshots, debug failed NUnit tests and compare runs of a test without installing anything.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" content="#172236">
   <title>Selenium Trace Viewer · Interactive demo</title>
@@ -18,6 +18,7 @@
       <a href="#delivery" aria-current="page">Delivery timeout</a>
       <a href="#cart">Cart mismatch</a>
       <a href="#checkout">Checkout</a>
+      <a href="#compare">Compare runs</a>
     </nav>
     <div class="links">
       <a id="download" href="traces/delivery.html" download="delivery.html" aria-label="Download the selected trace as an offline HTML file" title="Download offline HTML">
@@ -37,7 +38,7 @@
   <footer>
     <button id="replay" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.3 10a9 9 0 1 1 1.4 7"/></svg>
-      Replay from start
+      <span>Replay from start</span>
     </button>
     <p id="guide" aria-live="polite"></p>
     <button id="jump" disabled>Jump to timeout</button>
@@ -88,6 +89,36 @@
       @media (max-height: 575px) {
         #timeline { display: none }
         #details { height: 30% }
+      }
+    </style>
+  </template>
+
+  <!-- The same for the page that compares runs. -->
+  <template id="compact-compare">
+    <style>
+      @media (min-width: 741px) {
+        #details { height: 30% }
+      }
+      @media (max-width: 1040px) {
+        #sidebar { width: 290px }
+        #outline-toggle, .pane-when { display: none }
+      }
+      @media (max-width: 740px) {
+        #header { gap: 6px; padding-inline: 7px }
+        #mode-name { display: none }
+        #position { min-width: 0 }
+        .side { padding-inline: 7px }
+        .side b { max-width: none }
+        .side .facts { display: none }
+        #upper { flex-direction: column-reverse }
+        #sidebar { height: 36%; width: 100% !important; min-height: 100px; border-top: 1px solid var(--border) }
+        #split-side { display: none }
+        #details { height: 26% }
+        #snapshot-bar { overflow-x: auto; flex-shrink: 0 }
+        #mode-tabs, #show-tabs { flex-shrink: 0 }
+      }
+      @media (max-height: 575px) {
+        #verdict { display: none }
       }
     </style>
   </template>

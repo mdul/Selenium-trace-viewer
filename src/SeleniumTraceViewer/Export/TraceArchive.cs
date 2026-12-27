@@ -38,17 +38,70 @@ internal static class TraceArchive
     private const int MiB = 1024 * 1024;
     private static readonly Regex ResourceName = new(@"\Aresources/[A-Za-z0-9][A-Za-z0-9._-]{0,254}\z");
 
-    public static void ExportHtml(string zipPath, string htmlPath) => ExportHtml(zipPath, () =>
+    public static void ExportHtml(string zipPath, string htmlPath) => ExportHtml(zipPath, () => CreateFile(htmlPath));
+
+    public static void ExportComparison(IReadOnlyList<string> zipPaths, string htmlPath) => ExportComparison(zipPaths, () => CreateFile(htmlPath));
+
+    /// <summary>Throws if the archive isn't a trace that can be shown.</summary>
+    public static void Check(string zipPath) => Open(zipPath).Dispose();
+
+    private static StreamWriter CreateFile(string path)
     {
-        var dir = Path.GetDirectoryName(Path.GetFullPath(htmlPath));
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        return new StreamWriter(htmlPath, append: false, new UTF8Encoding(false));
-    });
+        return new StreamWriter(path, append: false, new UTF8Encoding(false));
+    }
 
     /// <summary>Writes the viewer. <paramref name="open"/> is called once the archive was found to be valid.</summary>
     public static void ExportHtml(string zipPath, Func<TextWriter> open)
     {
-        using var zip = ZipFile.OpenRead(zipPath);
+        using var trace = Open(zipPath);
+        using var output = open();
+        HtmlViewerGenerator.Write(output, trace.Json, trace.Resources);
+    }
+
+    /// <summary>The most traces that one page compares. All of them are in it, with their pictures.</summary>
+    public const int MaxCompared = 20;
+
+    /// <summary>Writes the page that compares traces, the first being the baseline. <paramref name="open"/> is called once all were found to be valid.</summary>
+    public static void ExportComparison(IReadOnlyList<string> zipPaths, Func<TextWriter> open)
+    {
+        var traces = new List<(string File, OpenTrace Trace)>();
+        try
+        {
+            foreach (var path in zipPaths)
+            {
+                try { traces.Add((TraceIndex.NameOf(path), Open(path))); }
+                catch (InvalidDataException ex) { throw new InvalidDataException($"{Path.GetFileName(path)}: {ex.Message}", ex); }
+            }
+            using var output = open();
+            HtmlViewerGenerator.WriteComparison(output, traces);
+        }
+        finally
+        {
+            foreach (var (_, trace) in traces) trace.Dispose();
+        }
+    }
+
+    /// <summary>A checked archive: its trace.json, and its resources, which are read when they're asked for.</summary>
+    internal sealed class OpenTrace(ZipArchive zip, string json, IReadOnlyList<ZipArchiveEntry> resources) : IDisposable
+    {
+        public string Json => json;
+        public IEnumerable<(string Key, Func<byte[]> Bytes)> Resources => resources
+            .OrderBy(e => e.FullName, StringComparer.Ordinal)
+            .Select(e => (e.FullName, (Func<byte[]>)(() => ReadEntry(e))));
+        public void Dispose() => zip.Dispose();
+    }
+
+    private static OpenTrace Open(string zipPath)
+    {
+        var zip = ZipFile.OpenRead(zipPath);
+        try { return Check(zip); }
+        catch { zip.Dispose(); throw; }
+    }
+
+    private static OpenTrace Check(ZipArchive zip)
+    {
         var trace = zip.GetEntry(TraceEntry) ?? throw new InvalidDataException("Missing trace.json.");
         long remaining = 512 * MiB;
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -78,10 +131,7 @@ internal static class TraceArchive
         }
         catch (JsonException ex) { throw new InvalidDataException("Invalid trace.json.", ex); }
 
-        using var output = open();
-        HtmlViewerGenerator.Write(output, Encoding.UTF8.GetString(bytes), resources
-            .OrderBy(e => e.FullName, StringComparer.Ordinal)
-            .Select(e => (e.FullName, (Func<byte[]>)(() => ReadEntry(e)))));
+        return new OpenTrace(zip, Encoding.UTF8.GetString(bytes), resources);
     }
 
     private static byte[] ReadEntry(ZipArchiveEntry entry)

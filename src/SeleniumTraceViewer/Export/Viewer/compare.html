@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; media-src data:; frame-src about: data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Compare traces</title>
+<style>/*__VIEWER_CSS__*/</style>
+<style>/*__COMPARE_CSS__*/</style>
+</head>
+<body>
+<header id="header">
+  <span id="mode-name">Compare</span>
+  <span id="test-name"></span>
+  <div id="jump">
+    <button class="icon" id="btn-prev" title="Previous difference (←)" aria-label="Previous difference">◀</button>
+    <span id="position" role="status"></span>
+    <button class="icon" id="btn-next" title="Next difference (→)" aria-label="Next difference">▶</button>
+  </div>
+  <a id="change-runs" title="Compare other runs, or add trace files" hidden>Change runs…</a>
+  <button class="icon" id="btn-theme" title="Toggle dark mode">◐</button>
+</header>
+<div id="run-bar" hidden>
+  <label>Baseline <select id="baseline"></select></label>
+  <div id="run-tabs" role="tablist" aria-label="Run to compare with the baseline"></div>
+</div>
+<div id="sides">
+  <div class="side a" id="side-a"></div>
+  <div class="side b" id="side-b"></div>
+</div>
+<button id="verdict"></button>
+
+<div id="workbench">
+  <div id="upper">
+    <aside id="sidebar">
+      <div class="tabbar" id="side-tabs">
+        <button class="tab" data-side="all" id="tab-all" hidden>All runs</button>
+        <button class="tab active" data-side="steps">Steps</button>
+        <button class="tab" data-side="runs">Details</button>
+      </div>
+      <div id="side-all" class="side-pane" hidden></div>
+      <div id="side-steps" class="side-pane">
+        <div id="sidebar-header">
+          <input id="search" type="text" placeholder="Filter steps">
+          <label><input type="checkbox" id="only-different"> Only differences</label>
+        </div>
+        <div id="action-list"></div>
+      </div>
+      <div id="side-runs" class="side-pane" hidden></div>
+    </aside>
+    <div class="splitter vertical" id="split-side"></div>
+
+    <section id="center">
+      <div class="tabbar" id="snapshot-bar">
+        <div class="seg" id="mode-tabs">
+          <button data-mode="dom" class="active" title="Rendered DOM snapshots, with the elements that differ outlined">Snapshots</button>
+          <button data-mode="screenshot" title="Screenshots of both runs">Screenshots</button>
+          <button data-mode="pixels" title="One picture with the pixels that differ marked">Pixel difference</button>
+        </div>
+        <span id="pixel-note"></span>
+        <div class="spacer"></div>
+        <label id="outline-toggle"><input type="checkbox" id="outline" checked> Outline differences</label>
+        <div class="seg" id="show-tabs">
+          <button data-show="both" class="active" title="Side by side (3)">Both</button>
+          <button data-show="a" title="Only A, larger (1)">A</button>
+          <button data-show="b" title="Only B, larger (2)">B</button>
+        </div>
+      </div>
+      <div id="panes">
+        <div class="pane a" id="pane-a">
+          <div class="pane-bar"><span class="letter">A</span><span class="pane-url"></span><span class="pane-when"></span></div>
+          <div class="stage">
+            <div class="frame-wrap"><iframe sandbox="allow-same-origin" title="Page in A"></iframe></div>
+            <img alt="Screenshot of A"><div class="pane-dialog"></div><div class="pane-empty"></div>
+          </div>
+        </div>
+        <div class="pane b" id="pane-b">
+          <div class="pane-bar"><span class="letter">B</span><span class="pane-url"></span><span class="pane-when"></span></div>
+          <div class="stage">
+            <div class="frame-wrap"><iframe sandbox="allow-same-origin" title="Page in B"></iframe></div>
+            <img alt="Screenshot of B"><div class="pane-dialog"></div><div class="pane-empty"></div>
+          </div>
+        </div>
+      </div>
+      <div id="pixel-view" hidden><canvas></canvas><div class="pane-empty"></div></div>
+    </section>
+  </div>
+
+  <div class="splitter horizontal" id="split-details"></div>
+
+  <section id="details">
+    <div class="tabbar" id="detail-tabs">
+      <button class="tab" data-tab="step">Step</button>
+      <button class="tab" data-tab="dom">DOM</button>
+      <button class="tab" data-tab="network">Network</button>
+      <button class="tab" data-tab="console">Console</button>
+      <button class="tab" data-tab="errors">Errors</button>
+    </div>
+    <div id="detail-content"></div>
+  </section>
+</div>
+/*__TRACES__*/
+<script nonce="__NONCE__">/*__TRACE_JS__*//*__DIFF_JS__*//*__COMPARE_JS__*/</script>
+</body>
+</html>

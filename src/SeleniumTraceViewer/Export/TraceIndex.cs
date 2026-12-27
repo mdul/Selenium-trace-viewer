@@ -7,13 +7,18 @@ using System.Text.Json;
 namespace SeleniumTraceViewer.Export;
 
 /// <summary>
-/// Finds the traces in a folder and its subfolders, or reads a single one. Every <see cref="Scan"/> looks again, so tests
+/// Finds the traces in a folder and its subfolders, or reads the given ones. Every <see cref="Scan"/> looks again, so tests
 /// that finish while the page is open show up; files that didn't change aren't read twice.
 /// </summary>
-internal sealed class TraceIndex(string root)
+internal sealed class TraceIndex(params string[] paths)
 {
     private const long MaxMetadata = 4 * 1024 * 1024;
     private const long MaxTrace = 128 * 1024 * 1024; // as for opening a trace
+
+    private volatile string[] _paths = paths;
+
+    /// <summary>Also looks in this folder, or reads this file, from the next <see cref="Scan"/> on.</summary>
+    public void Add(string path) => _paths = [.. _paths, path];
 
     private readonly record struct Stamp(long Length, DateTime Written);
     private readonly ConcurrentDictionary<string, (Stamp Stamp, TraceEntry[] Entries)> _read = new(StringComparer.Ordinal);
@@ -22,12 +27,21 @@ internal sealed class TraceIndex(string root)
     /// <summary>The file behind a key of the last scan. A page can't ask for any other file.</summary>
     public string? FileFor(string key) => _files.TryGetValue(key, out var file) ? file : null;
 
+    /// <summary>Scans, and returns the key that this file is listed with: that of another one, if it's a copy.</summary>
+    public string ListedKeyFor(string file)
+    {
+        var listed = Scan();
+        var key = KeyFor(file);
+        if (listed.Any(e => e.Key == key)) return key;
+        var id = _read.TryGetValue(file, out var read) ? read.Entries[0].TraceId : "";
+        return listed.FirstOrDefault(e => e.Key != null && e.TraceId == id)?.Key ?? key;
+    }
+
     public IReadOnlyList<TraceEntry> Scan()
     {
-        var path = Path.GetFullPath(root);
-        var found = Directory.Exists(path)
-            ? FilesIn(path).Select(file => (File: file, Root: path)).ToList()
-            : [(File: path, Root: Path.GetDirectoryName(path)!)];
+        var found = _paths.Select(Path.GetFullPath).Distinct().SelectMany(path => Directory.Exists(path)
+            ? FilesIn(path).Select(file => (File: file, Root: path))
+            : [(File: path, Root: Path.GetDirectoryName(path)!)]).ToList();
 
         var entries = found.AsParallel().AsOrdered().SelectMany(f => Read(f.File, f.Root)).ToList();
         _files = found.Where(f => !IsRecords(f.File)).ToDictionary(f => KeyFor(f.File), f => f.File);
@@ -55,7 +69,11 @@ internal sealed class TraceIndex(string root)
     public static bool IsTrace(string file) => file.EndsWith(FileSystemTraceStorage.TraceExtension, StringComparison.OrdinalIgnoreCase);
     private static bool IsRecords(string file) => file.EndsWith(FileSystemTraceStorage.RecordsExtension, StringComparison.OrdinalIgnoreCase);
 
-    private static string KeyFor(string file)
+    /// <summary>The file's name without <c>.trace.zip</c>.</summary>
+    public static string NameOf(string file)
+        => Path.GetFileName(file) is var name && IsTrace(name) && name.Length > FileSystemTraceStorage.TraceExtension.Length ? name[..^FileSystemTraceStorage.TraceExtension.Length] : name;
+
+    public static string KeyFor(string file)
     {
         using var sha = SHA256.Create();
         return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(file)), 0, 8).Replace("-", "").ToLowerInvariant();
@@ -105,7 +123,7 @@ internal sealed class TraceIndex(string root)
         {
             return new TraceEntry
             {
-                TestName = Path.GetFileName(file)[..^FileSystemTraceStorage.TraceExtension.Length] is { Length: > 0 } name ? name : file,
+                TestName = NameOf(file),
                 Status = "unreadable",
                 Error = $"This file can't be read: {ex.Message}",
                 StartedAt = File.GetLastWriteTimeUtc(file),

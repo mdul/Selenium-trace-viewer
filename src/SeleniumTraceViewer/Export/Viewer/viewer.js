@@ -1,67 +1,8 @@
-'use strict';
-// Selenium Trace Viewer. The snapshot renderer and state restoration are adapted from
-// Playwright's trace viewer (snapshotRenderer.ts, Apache-2.0, © Microsoft).
+// The page for one trace. trace.js comes before it in the same script.
 
-// ── Model ────────────────────────────────────────────────────────────────────
-const TRACE = JSON.parse(document.getElementById('trace-data').textContent);
-const RESOURCES = JSON.parse(document.getElementById('trace-resources').textContent);
-const byTime = key => (a, b) => a[key] - b[key];
-const lower = s => (s || '').toLowerCase();
-
-const actions = (TRACE.actions || []).slice().sort(byTime('startTime'));
-const captured = (TRACE.snapshots || []).slice().sort(byTime('timestamp'));
-const snapshots = [...captured, ...dialogSnapshots()].sort(byTime('timestamp'));
-// Never resolve missing files relative to the viewer or fetch from the recorded site.
-const res = p => typeof RESOURCES[p] === 'string' ? RESOURCES[p] : '';
-const screenshots = (TRACE.screenshots || []).map(s => ({ ...s, resourcePath: res(s.resourcePath) })).sort(byTime('timestamp'));
-const network = (TRACE.network || []).slice().sort(byTime('monotonicTime'));
-const commands = (TRACE.commands || []).slice().sort(byTime('startTime'));
-const actionById = new Map(actions.map(a => [a.actionId, a]));
-const snapshotById = new Map(snapshots.map(s => [s.snapshotId, s]));
-
-// Console timestamps are browser wall-clock; map them onto the monotonic trace clock.
-const wallOffset = snapshots.length ? snapshots[0].wallTime - snapshots[0].timestamp : 0;
-const consoleMsgs = (TRACE.console || []).map(m => ({ ...m, time: m.timestamp - wallOffset })).sort(byTime('time'));
-
-// The page can't be captured while an alert, confirm or prompt is open. Those moments show the
-// last captured page with the dialog on top; `dialog` holds its text.
-function dialogSnapshots() {
-  if (!captured.length) return [];
-  const made = [];
-  for (const a of actions) {
-    for (const [phase, text, time] of [['Before', a.beforeDialog, a.startTime], ['After', a.afterDialog, a.endTime]]) {
-      const id = phase === 'Before' ? 'beforeSnapshotId' : 'afterSnapshotId';
-      if (typeof text !== 'string' || a[id]) continue;
-      const page = captured.filter(s => s.timestamp <= time).pop();
-      const base = page || { ...captured[0], compactDomTree: ['HTML', {}, ['BODY', {}]] };
-      a[id] = `${phase === 'Before' ? 'dialog-before' : 'dialog-after'}-${a.actionId}`;
-      made.push({ ...base, snapshotId: a[id], actionId: a.actionId, phase, timestamp: time,
-        wallTime: captured[0].wallTime + time - captured[0].timestamp, dialog: text });
-    }
-  }
-  return made;
-}
-
-const netTime = n => { const t = n.timings || {}; return (t.blocked || 0) + (t.send || 0) + (t.wait || 0) + (t.receive || 0); };
-
-// Sidebar items: traced actions plus WebDriver commands the test sent outside of them.
-const items = [
-  ...actions.map(a => ({ kind: 'action', id: a.actionId, start: a.startTime, end: a.endTime, title: a.title, failed: lower(a.status) === 'failed', data: a })),
-  ...commands.filter(c => !c.isInternal && !c.actionId).map(c => ({ kind: 'cmd', id: c.commandId, start: c.startTime, end: c.endTime, title: c.title, failed: lower(c.status) === 'failed', data: c })),
-].sort(byTime('start'));
+const model = loadTrace(readJson('trace-data'), readJson('trace-resources'));
+const { actions, captured, snapshots, screenshots, network, commands, actionById, snapshotById, consoleMsgs, items, bounds, bodies } = model;
 const itemForCommand = c => c.actionId ? items.find(i => i.id === c.actionId) : items.find(i => i.id === c.commandId);
-
-const bounds = (() => {
-  const starts = [...items.map(i => i.start), ...snapshots.map(s => s.timestamp), ...network.map(n => n.monotonicTime), ...commands.map(c => c.startTime)];
-  const ends = [...items.map(i => i.end), ...snapshots.map(s => s.timestamp), ...network.map(n => n.monotonicTime + netTime(n)), ...commands.map(c => c.endTime)];
-  if (!starts.length) return { min: 0, max: 1 };
-  const min = Math.min(...starts), max = Math.max(...ends);
-  return { min, max: max > min ? max : min + 1 };
-})();
-
-// Response bodies captured during the run, so snapshots render offline.
-const bodies = new Map();
-for (const n of network) if (n.bodyPath) bodies.set(stripHash(n.url), res(n.bodyPath));
 
 // ── State ────────────────────────────────────────────────────────────────────
 const state = {
@@ -84,7 +25,7 @@ const $ = id => document.getElementById(id);
 
 // ── Init ─────────────────────────────────────────────────────────────────────
 function init() {
-  const meta = TRACE.metadata || {};
+  const meta = model.meta;
   const name = [meta.testName || 'Trace', meta.recordingName].filter(Boolean).join(' › ');
   const testName = meta.testId && meta.testId !== meta.testName ? `${meta.testId} · ${name}` : name;
   document.title = testName;
@@ -101,11 +42,11 @@ function init() {
   ].filter(Boolean).join(' · ');
 
   // A failed trace opens on what went wrong.
-  if (st === 'failed' && errorList().length) state.tab = 'errors';
+  if (st === 'failed' && errorList(model).length) state.tab = 'errors';
 
   renderActionList();
   renderMetadata();
-  wireSplitters();
+  wireSplitters(layoutFrame, () => { renderTimeline(); updatePlayhead(); });
   renderTimeline();
   wireTimeline();
   wireControls();
@@ -250,6 +191,8 @@ function wireControls() {
     $('btn-copy-locator').textContent = 'Copied';
     setTimeout(() => $('btn-copy-locator').textContent = 'Copy', 1000);
   };
+  // Not inline: the page's security policy blocks inline handlers.
+  $('dom-content').onclick = e => { if (e.target.classList.contains('dom-toggle')) toggleDomNode(e.target); };
   $('dom-search').oninput = e => { state.domSearch = lower(e.target.value); if (state.mode === 'tree') renderTree(); };
   document.querySelectorAll('#phase-tabs button').forEach(b => b.onclick = () => {
     stop();
@@ -273,50 +216,11 @@ function wireControls() {
     $('side-actions').hidden = t.dataset.side !== 'actions';
     $('side-metadata').hidden = t.dataset.side !== 'metadata';
   });
-  $('btn-theme').onclick = () => {
-    const dark = !document.documentElement.classList.contains('dark');
-    document.documentElement.classList.toggle('dark', dark);
-    try { localStorage.setItem('selenium-trace-theme', dark ? 'dark' : 'light'); } catch {}
-  };
-}
-
-// Light or dark: the saved choice, else the system setting.
-(() => {
-  let saved = null;
-  try { saved = localStorage.getItem('selenium-trace-theme'); } catch {}
-  const dark = saved ? saved === 'dark' : !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.classList.toggle('dark', dark);
-})();
-
-// Drag the borders between the action list and the snapshot, and above the details panel.
-function wireSplitters() {
-  const drag = (splitter, onMove) => splitter.addEventListener('mousedown', e => {
-    e.preventDefault();
-    splitter.classList.add('dragging');
-    document.body.classList.add('resizing');
-    const move = ev => { onMove(ev); layoutFrame(); };
-    const up = () => {
-      splitter.classList.remove('dragging');
-      document.body.classList.remove('resizing');
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
-      renderTimeline(); updatePlayhead();
-    };
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
-  });
-  drag($('split-side'), e => {
-    const left = $('workbench').getBoundingClientRect().left;
-    $('sidebar').style.width = Math.max(180, Math.min(window.innerWidth - 300, e.clientX - left)) + 'px';
-  });
-  drag($('split-details'), e => {
-    const bottom = $('workbench').getBoundingClientRect().bottom;
-    $('details').style.height = Math.max(80, Math.min(bottom - 160, bottom - e.clientY)) + 'px';
-  });
+  wireThemeButton($('btn-theme'));
 }
 
 function renderMetadata() {
-  const m = TRACE.metadata || {};
+  const m = model.meta;
   const when = v => { const d = v && new Date(v); return d && !isNaN(d) ? d.toLocaleString() : ''; };
   let html = '<div class="detail-label">Test</div>'
     + (m.testId ? kv('Test ID', m.testId) : '') + kv('Name', m.testName) + kv('Class', m.suiteName) + (m.recordingName ? kv('Recorded piece', m.recordingName) : '') + kv('Framework', m.frameworkName) + kv('Status', m.status)
@@ -366,18 +270,6 @@ function renderActionList() {
     div.onclick = () => { stop(); selectItem(item); };
     list.appendChild(div);
   }
-}
-
-// "Click css selector=#login" -> Click, then the selector styled as a locator, like Playwright's list.
-function titleHtml(a) {
-  const title = a.title || '', sel = a.displaySelector || '';
-  const i = sel ? title.indexOf(sel) : -1;
-  if (i < 0) return esc(title);
-  let rest = esc(title.substring(i + sel.length));
-  rest = rest.replace(/^( with )(&quot;.*&quot;|\[redacted\])$/, '$1<span class="value">$2</span>');
-  // "css selector=#id" reads as just "#id"; other strategies keep their name (xpath=, id=, link text=).
-  const shown = sel.replace(/^css selector=/, '');
-  return `${esc(title.substring(0, i))}<span class="locator" title="${esc(sel)}">${esc(shown)}</span>${rest}`;
 }
 
 function markSelectedItem(reveal) {
@@ -526,72 +418,8 @@ function renderScreenshot() {
   else view.innerHTML = `<img src="${esc(src)}" alt="screenshot">`;
 }
 
-// ── DOM snapshot rendering ───────────────────────────────────────────────────
-const VOID = new Set(['AREA', 'BASE', 'BR', 'COL', 'COMMAND', 'EMBED', 'HR', 'IMG', 'INPUT', 'KEYGEN', 'LINK', 'MENUITEM', 'META', 'PARAM', 'SOURCE', 'TRACK', 'WBR']);
+// ── DOM snapshot display ─────────────────────────────────────────────────────
 const htmlCache = new Map();
-
-function stripHash(url) { const i = (url || '').indexOf('#'); return i === -1 ? url : url.substring(0, i); }
-function rewriteUrl(url) {
-  if (typeof url !== 'string' || !url) return '';
-  if (/^(data:|#)/i.test(url)) return url;
-  const hashIdx = url.indexOf('#');
-  const local = bodies.get(stripHash(url));
-  return local ? local + (hashIdx === -1 ? '' : url.substring(hashIdx)) : 'data:,';
-}
-function rewriteCss(text) {
-  return text.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => `url(${q}${rewriteUrl(u)}${q})`);
-}
-function rewriteSrcSet(v) {
-  return v.split(',').map(part => {
-    part = part.trim();
-    const i = part.lastIndexOf(' ');
-    return i === -1 ? rewriteUrl(part) : rewriteUrl(part.substring(0, i).trim()) + part.substring(i);
-  }).join(', ');
-}
-
-function buildHtml(snap) {
-  const out = [];
-  const visit = (n, parentName) => {
-    if (typeof n === 'string') {
-      out.push(parentName === 'STYLE' ? rewriteCss(n).replace(/<\/(style)/gi, '<\\/$1') : escHtml(n));
-      return;
-    }
-    if (!Array.isArray(n) || typeof n[0] !== 'string') return;
-    const name = n[0];
-    const hasAttrs = n[1] && typeof n[1] === 'object' && !Array.isArray(n[1]);
-    const attrs = hasAttrs ? n[1] : {};
-    const children = n.slice(hasAttrs ? 2 : 1);
-    const upper = name.toUpperCase();
-    if (!/^[a-z][a-z0-9._:-]*$/i.test(name) || ['BASE', 'SCRIPT', 'META', 'OBJECT', 'EMBED'].includes(upper)) return;
-    if (upper === 'LINK' && String(attrs.rel).toLowerCase() !== 'stylesheet') return;
-    const tag = upper === 'NOSCRIPT' ? 'X-NOSCRIPT' : name;
-    const isFrame = upper === 'IFRAME' || upper === 'FRAME';
-    const currentSrc = upper === 'IMG' && '__st_current_src__' in attrs;
-    out.push('<', tag);
-    for (let [k, v] of Object.entries(attrs)) {
-      const lk = k.toLowerCase();
-      // Handlers are already blanked at capture; dropping them keeps the script-free sandbox quiet.
-      if (lk === '__selenium_href__' || lk === '__selenium_src__' || lk.startsWith('on')) continue;
-      if (lk === 'srcdoc' || lk === 'ping' || lk === 'action' || lk === 'formaction') continue;
-      if ((upper === 'A' || upper === 'AREA') && (lk === 'href' || lk === 'xlink:href')) continue;
-      if (isFrame && lk === 'src') v = /^data:/i.test(attrs.__selenium_src__) ? attrs.__selenium_src__ : '';
-      else if (lk === 'background' || lk === 'xlink:href') v = rewriteUrl(v);
-      else if (currentSrc && (lk === 'src' || lk === 'srcset')) k = '_' + k;
-      else if (currentSrc && k === '__st_current_src__') { k = 'src'; v = rewriteUrl(v); }
-      else if (lk === 'href' || lk === 'src' || lk === 'poster') v = rewriteUrl(v);
-      else if (lk === 'srcset') v = rewriteSrcSet(v);
-      else if (lk === 'style') v = rewriteCss(v);
-      if (!/^[^\s"'>\/=]+$/.test(k)) continue;
-      out.push(' ', k, '="', escAttr(v), '"');
-    }
-    out.push('>');
-    for (const c of children) visit(c, upper);
-    if (!VOID.has(upper)) out.push('</', tag, '>');
-  };
-  visit(snap.compactDomTree, undefined);
-  return (snap.doctype ? '<!DOCTYPE html>' : '') + out.join('');
-}
-
 let frameToken = 0;
 function renderFrame(snap) {
   const frame = $('snapshot-frame');
@@ -601,14 +429,14 @@ function renderFrame(snap) {
     $('stage-empty').textContent = 'DOM capture failed for this snapshot';
     return;
   }
-  if (!htmlCache.has(snap.snapshotId)) htmlCache.set(snap.snapshotId, buildHtml(snap));
+  if (!htmlCache.has(snap.snapshotId)) htmlCache.set(snap.snapshotId, buildHtml(snap, bodies));
   const token = ++frameToken;
   frame.style.width = snap.viewport.width + 'px';
   frame.style.height = snap.viewport.height + 'px';
   layoutFrame();
   frame.onload = () => {
     if (token !== frameToken) return;
-    try { restoreState(frame.contentDocument, snap); } catch (e) { console.warn('snapshot restore failed', e); }
+    try { restoreState(frame.contentDocument, snap, bodies, actionById.get(snap.actionId)); wirePicking(frame.contentDocument); } catch (e) { console.warn('snapshot restore failed', e); }
   };
   frame.srcdoc = htmlCache.get(snap.snapshotId);
 }
@@ -628,88 +456,8 @@ function layoutFrame() {
   wrap.dataset.scale = scale;
 }
 
-// Re-applies live state captured as __st_* attributes (values, checked, scroll, shadow DOM…).
-function restoreState(doc, snap) {
-  const win = doc.defaultView;
-  const scrollTops = [], scrollLefts = [], targets = [];
-  const visit = root => {
-    root.querySelectorAll('[__st_scroll_top_]').forEach(e => scrollTops.push(e));
-    root.querySelectorAll('[__st_scroll_left_]').forEach(e => scrollLefts.push(e));
-    root.querySelectorAll('[__st_value_]').forEach(e => {
-      if (e.type !== 'file') e.value = e.getAttribute('__st_value_');
-      e.removeAttribute('__st_value_');
-    });
-    root.querySelectorAll('[__st_checked_]').forEach(e => {
-      e.checked = e.getAttribute('__st_checked_') === 'true';
-      e.removeAttribute('__st_checked_');
-    });
-    root.querySelectorAll('[__st_selected_]').forEach(e => {
-      e.selected = e.getAttribute('__st_selected_') === 'true';
-      e.removeAttribute('__st_selected_');
-    });
-    root.querySelectorAll('[__st_popover_open_]').forEach(e => {
-      try { e.showPopover(); } catch {}
-      e.removeAttribute('__st_popover_open_');
-    });
-    root.querySelectorAll('[__st_dialog_open_]').forEach(e => {
-      try { e.getAttribute('__st_dialog_open_') === 'modal' ? e.showModal() : e.show(); } catch {}
-      e.removeAttribute('__st_dialog_open_');
-    });
-    root.querySelectorAll(`[__st_target__="${snap.actionId}"]`).forEach(e => {
-      e.style.outline = '2px solid #006ab1';
-      e.style.backgroundColor = '#6fa8dc7f';
-      targets.push(e);
-    });
-    root.querySelectorAll('iframe, frame').forEach(f => {
-      f.removeAttribute('__st_bounding_rect__');
-      if (!f.getAttribute('src')) f.setAttribute('src', 'data:text/html,<body style="background:#ddd"></body>');
-    });
-    root.querySelectorAll('template[__st_shadow_root_]').forEach(t => {
-      try {
-        const shadow = t.parentElement.attachShadow({ mode: 'open' });
-        shadow.appendChild(t.content);
-        t.remove();
-        visit(shadow);
-      } catch {}
-    });
-    if ('adoptedStyleSheets' in root) {
-      const sheets = [...root.adoptedStyleSheets];
-      root.querySelectorAll('template[__st_style_sheet_]').forEach(t => {
-        try {
-          const sheet = new win.CSSStyleSheet();
-          sheet.replaceSync(rewriteCss(t.getAttribute('__st_style_sheet_')));
-          sheets.push(sheet);
-        } catch {}
-        t.remove();
-      });
-      root.adoptedStyleSheets = sheets;
-    }
-  };
-  visit(doc);
-  for (const e of scrollTops) { e.scrollTop = +e.getAttribute('__st_scroll_top_'); e.removeAttribute('__st_scroll_top_'); }
-  for (const e of scrollLefts) { e.scrollLeft = +e.getAttribute('__st_scroll_left_'); e.removeAttribute('__st_scroll_left_'); }
-
-  // Click marker in the middle of the target element.
-  const action = actionById.get(snap.actionId);
-  // Light traces have no action-phase snapshot: mark the click on the after snapshot instead.
-  const markPhase = action && action.inputSnapshotId ? 'input' : null;
-  if (action && action.clickPoint && (lower(snap.phase) === 'input' || (!markPhase && ['after', 'failure'].includes(lower(snap.phase))))) {
-    const anchors = targets.length ? targets : [];
-    for (const t of anchors) {
-      const box = t.getBoundingClientRect();
-      const dot = doc.createElement('x-st-pointer');
-      dot.style.cssText = 'position:fixed;width:20px;height:20px;border-radius:10px;margin:-10px 0 0 -10px;background:#f44336;z-index:2147483646;pointer-events:none;'
-        + `left:${box.left + box.width / 2}px;top:${box.top + box.height / 2}px`;
-      doc.documentElement.appendChild(dot);
-    }
-  }
-
-  // Snapshots are inert: no navigation, no form submission, but scroll/hover/select work.
-  doc.addEventListener('click', e => {
-    if (state.picking) { e.preventDefault(); e.stopPropagation(); pickElement(e.target); return; }
-    if (e.target.closest && e.target.closest('a')) e.preventDefault();
-  }, true);
-  doc.addEventListener('submit', e => e.preventDefault(), true);
+function wirePicking(doc) {
+  doc.addEventListener('click', e => { if (state.picking) { e.preventDefault(); e.stopPropagation(); pickElement(e.target); } }, true);
   doc.addEventListener('mousemove', e => { if (state.picking) highlightElement(e.target); });
   doc.addEventListener('mouseleave', () => { $('pick-highlight').style.display = 'none'; });
   doc.addEventListener('keydown', onKey);
@@ -823,7 +571,7 @@ function renderDomNode(node, search, targetId) {
   const inner = tag === 'style'
     ? `<div class="dom-node"><span class="dom-text">${esc(String(children[0] || '').slice(0, 200))}${String(children[0] || '').length > 200 ? '…' : ''}</span></div>`
     : children.map(c => renderDomNode(c, search, targetId)).join('');
-  return `<div class="${cls}"><span class="dom-toggle" onclick="toggleDomNode(this)">▾</span><span class="dom-tag">&lt;${esc(tag)}${attrStr}&gt;</span><div>${inner}</div><span class="dom-tag">&lt;/${esc(tag)}&gt;</span></div>`;
+  return `<div class="${cls}"><span class="dom-toggle">▾</span><span class="dom-tag">&lt;${esc(tag)}${attrStr}&gt;</span><div>${inner}</div><span class="dom-tag">&lt;/${esc(tag)}&gt;</span></div>`;
 }
 
 function toggleDomNode(toggle) {
@@ -839,7 +587,7 @@ function renderDetails() {
   const item = state.item;
   const counts = {
     log: item ? (item.kind === 'action' ? commands.filter(c => c.actionId === item.id && !c.isInternal).length : 1) : 0,
-    errors: errorList().length,
+    errors: errorList(model).length,
     console: item && item.kind === 'action' ? consoleMsgs.filter(m => m.actionId === item.id).length : 0,
     network: item && item.kind === 'action' ? network.filter(n => n.actionId === item.id).length : 0,
   };
@@ -917,30 +665,8 @@ function renderCallTab(a) {
   return html;
 }
 
-// Failed actions and WebDriver calls, then the test's own error if no action explains it.
-// A failed call repeated later with success (a wait polling for an element) isn't listed.
-function errorList() {
-  const recovered = i => items.some(j => j.start > i.start && !j.failed && j.title === i.title);
-  // Retries of the same failing call (a wait timing out) count once: the last attempt is shown.
-  const failed = items.filter(i => i.failed && !recovered(i));
-  const attempts = new Map();
-  for (const i of failed) attempts.set(i.title, (attempts.get(i.title) || 0) + 1);
-  const last = failed.filter((i, n) => !failed.slice(n + 1).some(j => j.title === i.title));
-  const list = last.map(i => ({
-    attempts: attempts.get(i.title),
-    item: i,
-    type: i.kind === 'action' ? (i.data.errorType || 'Error') : 'WebDriver error',
-    message: i.kind === 'action' ? i.data.errorMessage : i.data.error,
-    stack: i.kind === 'action' ? i.data.stackTrace : '',
-  }));
-  const meta = TRACE.metadata || {};
-  if (meta.testErrorMessage && !list.some(e => e.message && meta.testErrorMessage.includes(e.message)))
-    list.push({ item: null, type: 'Test failed', message: meta.testErrorMessage, stack: '' });
-  return list;
-}
-
 function renderErrorsTab() {
-  const list = errorList();
+  const list = errorList(model);
   if (!list.length) return '<div class="no-data">No errors</div>';
   return list.map(e => `${e.item ? `<div class="error-where" data-goto="${esc(e.item.id)}">${esc(e.item.title)} · ${fmtTime(e.item.start - bounds.min)}${e.attempts > 1 ? ` · failed ${e.attempts} times` : ''}</div>` : ''}
     <div class="error-block"><div class="error-type">${esc(e.type)}</div>
@@ -1040,7 +766,7 @@ function renderNetworkTab(item) {
         ${kv('Resource type', n.resourceType)}
         ${kv('Started', fmtTime(n.monotonicTime - bounds.min))}
         ${kv('Timing', `blocked ${Math.round(t.blocked || 0)} · send ${Math.round(t.send || 0)} · wait ${Math.round(t.wait || 0)} · receive ${Math.round(t.receive || 0)} ms`)}
-        ${n.bodyPath ? `<div class="kv-row"><span class="kv-key">Body</span><a class="kv-val" href="${esc(res(n.bodyPath))}" download="${esc(n.bodyPath.split('/').pop())}">${esc(n.bodyPath)}</a></div>` : ''}
+        ${n.bodyPath ? `<div class="kv-row"><span class="kv-key">Body</span><a class="kv-val" href="${esc(model.res(n.bodyPath))}" download="${esc(n.bodyPath.split('/').pop())}">${esc(n.bodyPath)}</a></div>` : ''}
         ${n.failureText ? kv('Failure', n.failureText) : ''}
         <h4>Request headers</h4>${Object.entries(n.request.headers || {}).map(([k, v]) => kv(k, v)).join('')}
         ${n.request.postData ? `<h4>Post data</h4><div class="kv-val">${esc(n.request.postData)}</div>` : ''}
@@ -1049,27 +775,6 @@ function renderNetworkTab(item) {
       </div>`;
   }).join('') + '</div>';
   return html;
-}
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
-function kv(label, value) {
-  if (value === undefined || value === null || value === '') return '';
-  return `<div class="kv-row"><span class="kv-key">${esc(label)}</span><span class="kv-val">${esc(String(value))}</span></div>`;
-}
-function esc(s) {
-  if (s == null) return '';
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-function escHtml(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-function escAttr(s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-function fmtTime(ms) {
-  if (ms < 0) ms = 0;
-  return ms < 1000 ? Math.round(ms) + 'ms' : (ms / 1000).toFixed(2) + 's';
-}
-function fmtBytes(b) {
-  if (b < 1024) return b + ' B';
-  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
-  return (b / 1024 / 1024).toFixed(1) + ' MB';
 }
 
 init();

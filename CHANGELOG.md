@@ -6,6 +6,7 @@
 - **Add traces in the browser:** drop `.trace.zip` files on the page of `TraceViewer.Open(folder)`, or on the empty one of `TraceViewer.Open()`.
 - Keys such as `Keys.Enter` have a name in the viewer: `"tea[Enter]"` instead of an empty box.
 - **Fixed: the arrows in the viewer's DOM tree** didn't collapse anything.
+- **Fixed: info messages from the console** had no colour in the viewer when the test ran on a computer set to Turkish.
 
 ## 0.1.0-preview.3 - 2026-12-26
 

@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using SeleniumTraceViewer.Export;
+using SeleniumTraceViewer.Model;
 
 namespace SeleniumTraceViewer.Tests;
 
@@ -417,7 +418,31 @@ public class CompareTests
         Assert.That(index.Scan().Select(t => $"{t.Folder}/{t.File}"), Is.EqualTo(new[] { "Added files/_CON.trace.zip" }));
     }
 
+    [TestCase("a.trace.zip", "a")]
+    [TestCase("a.zip", "a")]
+    [TestCase(@"..\../b.trace.zip", "b")]
+    [TestCase("a:b?.zip", "a_b_")]
+    [TestCase(" .. ", "trace")]
+    [TestCase("", "trace")]
+    [TestCase("nul.txt.zip", "_nul.txt")]
+    [TestCase("COM1.trace.zip", "_COM1")]
+    [TestCase("LPT9.zip", "_LPT9")]
+    [TestCase("COM10.zip", "COM10")]
+    [TestCase("Contact.zip", "Contact")]
+    [Category("Unit")]
+    public void AddedTraces_GetASafeName(string name, string expected) => Assert.That(AddedTraces.SafeName(name), Is.EqualTo(expected));
+
     // ── Files, the server and the trace list ──
+
+    [Test]
+    [Category("Unit")]
+    [SetCulture("tr-TR")] // where the lower case of I is ı
+    public void ConsoleLevels_AreTheSameInEveryLanguage()
+    {
+        var context = new TraceContext(new TraceRun(), _dir, createDirectory: false);
+        context.AddConsoleMessage(new TraceConsoleMessage { Level = ConsoleLevel.Info, Text = "Ready" });
+        Assert.That(TraceDocument.BuildTraceJson(context), Does.Contain("\"level\": \"info\""));
+    }
 
     [Test]
     [Category("Unit")]

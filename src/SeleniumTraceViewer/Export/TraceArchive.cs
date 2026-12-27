@@ -36,11 +36,18 @@ internal static class TraceArchive
     // Only the import path accepts externally supplied archives. Bound allocations and
     // expand each resource when the viewer writer reaches it.
     private const int MiB = 1024 * 1024;
+
+    /// <summary>The largest trace that can be opened, unpacked.</summary>
+    public const long MaxSize = 512 * MiB;
+    public const long MaxTraceJsonSize = 128 * MiB;
+    private const long MaxResourceSize = 64 * MiB;
+
     private static readonly Regex ResourceName = new(@"\Aresources/[A-Za-z0-9][A-Za-z0-9._-]{0,254}\z");
 
     public static void ExportHtml(string zipPath, string htmlPath) => ExportHtml(zipPath, () => CreateFile(htmlPath));
 
-    public static void ExportComparison(IReadOnlyList<string> zipPaths, string htmlPath) => ExportComparison(zipPaths, () => CreateFile(htmlPath));
+    public static void ExportComparison(IReadOnlyList<string> zipPaths, string htmlPath)
+        => ExportComparison(zipPaths, () => CreateFile(htmlPath));
 
     /// <summary>Throws if the archive isn't a trace that can be shown.</summary>
     public static void Check(string zipPath) => Open(zipPath).Dispose();
@@ -63,7 +70,10 @@ internal static class TraceArchive
     /// <summary>The most traces that one page compares. All of them are in it, with their pictures.</summary>
     public const int MaxCompared = 20;
 
-    /// <summary>Writes the page that compares traces, the first being the baseline. <paramref name="open"/> is called once all were found to be valid.</summary>
+    /// <summary>
+    /// Writes the page that compares traces, the first being the baseline. <paramref name="open"/> is called once
+    /// all were found to be valid.
+    /// </summary>
     public static void ExportComparison(IReadOnlyList<string> zipPaths, Func<TextWriter> open)
     {
         var traces = new List<(string File, OpenTrace Trace)>();
@@ -103,13 +113,13 @@ internal static class TraceArchive
     private static OpenTrace Check(ZipArchive zip)
     {
         var trace = zip.GetEntry(TraceEntry) ?? throw new InvalidDataException("Missing trace.json.");
-        long remaining = 512 * MiB;
+        var remaining = MaxSize;
         var names = new HashSet<string>(StringComparer.Ordinal);
         var resources = new List<ZipArchiveEntry>();
         foreach (var entry in zip.Entries)
         {
             if (!names.Add(entry.FullName)) throw new InvalidDataException("Duplicate archive entry.");
-            if (entry.Length > remaining || entry.Length > (entry == trace ? 128 : 64) * MiB)
+            if (entry.Length > remaining || entry.Length > (entry == trace ? MaxTraceJsonSize : MaxResourceSize))
                 throw new InvalidDataException("Trace exceeds the HTML import size limit.");
             remaining -= entry.Length;
             if (!entry.FullName.StartsWith(ResourcePrefix, StringComparison.Ordinal) || entry.FullName == ResourcePrefix)

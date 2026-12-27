@@ -80,7 +80,10 @@ public static class TraceViewer
     /// Compares several runs of the same test or script: an overview shows which steps differ in which run, and
     /// any two of them can be looked at side by side.
     /// </summary>
-    /// <param name="tracePaths">From 2 to 20 <c>.trace.zip</c> files. The first is the baseline that the others are compared with; the page can change that.</param>
+    /// <param name="tracePaths">
+    /// From 2 to 20 <c>.trace.zip</c> files. The first is the baseline that the others are compared with; the page
+    /// can change that.
+    /// </param>
     /// <param name="port">The port to use, or 0 for a free one.</param>
     /// <param name="openBrowser">False to only print the address.</param>
     public static void Compare(IEnumerable<string> tracePaths, int port = 0, bool openBrowser = true)
@@ -143,7 +146,8 @@ public static class TraceViewer
 
     private static void CheckPort(int port)
     {
-        if (port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(port), port, "Use a port from 1 to 65535, or 0 for a free one.");
+        if (port is < 0 or > 65535)
+            throw new ArgumentOutOfRangeException(nameof(port), port, "Use a port from 1 to 65535, or 0 for a free one.");
     }
 
     /// <summary>Serves the pages and opens <paramref name="page"/>, until Ctrl+C.</summary>

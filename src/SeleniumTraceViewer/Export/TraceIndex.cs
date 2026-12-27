@@ -13,7 +13,6 @@ namespace SeleniumTraceViewer.Export;
 internal sealed class TraceIndex(params string[] paths)
 {
     private const long MaxMetadata = 4 * 1024 * 1024;
-    private const long MaxTrace = 128 * 1024 * 1024; // as for opening a trace
 
     private volatile string[] _paths = paths;
 
@@ -71,7 +70,11 @@ internal sealed class TraceIndex(params string[] paths)
 
     /// <summary>The file's name without <c>.trace.zip</c>.</summary>
     public static string NameOf(string file)
-        => Path.GetFileName(file) is var name && IsTrace(name) && name.Length > FileSystemTraceStorage.TraceExtension.Length ? name[..^FileSystemTraceStorage.TraceExtension.Length] : name;
+    {
+        var name = Path.GetFileName(file);
+        var length = name.Length - FileSystemTraceStorage.TraceExtension.Length;
+        return IsTrace(name) && length > 0 ? name[..length] : name;
+    }
 
     public static string KeyFor(string file)
     {
@@ -113,7 +116,8 @@ internal sealed class TraceIndex(params string[] paths)
             }
 
             // Until 1.2, metadata.json had no times or error: those are in the trace itself.
-            using var trace = Parse(zip.GetEntry(TraceArchive.TraceEntry), MaxTrace) ?? throw new InvalidDataException("Missing trace.json.");
+            using var trace = Parse(zip.GetEntry(TraceArchive.TraceEntry), TraceArchive.MaxTraceJsonSize)
+                ?? throw new InvalidDataException("Missing trace.json.");
             var root = trace.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("metadata", out var inner))
                 throw new InvalidDataException("Incomplete trace.json.");

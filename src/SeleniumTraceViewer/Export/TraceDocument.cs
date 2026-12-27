@@ -115,7 +115,7 @@ internal static class TraceDocument
             console = ctx.ConsoleMessages.Select(m => new
             {
                 m.MessageId, m.PageId, m.ActionId, m.Timestamp,
-                level = m.Level.ToString().ToLower(),
+                level = m.Level.ToString().ToLowerInvariant(),
                 m.Text, m.Url, m.Line, m.Column,
             }),
             network = ctx.NetworkEntries.Select(n => new

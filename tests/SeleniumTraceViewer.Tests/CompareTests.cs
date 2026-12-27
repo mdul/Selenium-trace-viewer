@@ -363,10 +363,10 @@ public class CompareTests
         var files = new[] { "mon", "tue", "wed" }.Select(n => Save(n, new Run().Go("/", El("P", new { }, n)).Json(n))).ToList();
         var notATrace = Path.Combine(_dir, "notes.zip");
         File.WriteAllText(notATrace, "hello");
-        string[] Folders() => Directory.GetDirectories(Path.GetTempPath(), "selenium-traces-*");
-        var before = Folders();
+        var index = new TraceIndex();
+        string? folder = null;
 
-        var server = ViewServer.Start(new TraceIndex());
+        var server = ViewServer.Start(index);
         _ = server.RunAsync();
         try
         {
@@ -386,10 +386,11 @@ public class CompareTests
             Browser.FindElement(By.Id("files")).SendKeys(files[0]);
             wait.Until(_ => Browser.FindElement(By.Id("add")).Enabled && Browser.FindElement(By.Id("note")).Text.StartsWith("Updated"));
             Assert.That(Js("return tests.length"), Is.EqualTo(3));
-            Assert.That(Folders().Except(before).ToList(), Has.Count.EqualTo(1));
+            folder = index.Scan().Select(t => Path.GetDirectoryName(index.FileFor(t.Key!))).Distinct().Single();
+            Assert.That(folder, Does.StartWith(Path.GetTempPath()).And.Exist);
         }
         finally { server.Dispose(); }
-        Assert.That(Folders().Except(before), Is.Empty, "the added files are removed with the server");
+        Assert.That(Path.GetDirectoryName(folder), Does.Not.Exist, "the added files are removed with the server");
     }
 
     [Test]

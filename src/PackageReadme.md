@@ -2,7 +2,7 @@
 
 {Description}
 
-[Open the live demo](https://mdul.github.io/Selenium-trace-viewer/) to explore recorded traces in your browser.
+[Open the live demo](https://mdul.github.io/Selenium-trace-viewer/) to explore recorded traces and [compare four runs of a test](https://mdul.github.io/Selenium-trace-viewer/#compare) in your browser.
 
 ## Install
 

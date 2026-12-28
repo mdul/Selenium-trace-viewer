@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-preview.4 - 2026-12-28
 
 - **Compare runs** of the same test or script, from two up to 20: `TraceViewer.Compare(a, b)` or `Compare(files)`, **Compare…** in the list of `TraceViewer.Open(folder)`, or `TraceViewer.ExportComparison(...)` for a self-contained HTML file. Two runs are shown side by side, with marks at the steps where the DOM, screenshot, network, console, results or errors differ. With more, an overview shows which steps differ in which run.
 - **Add traces in the browser:** drop `.trace.zip` files on the page of `TraceViewer.Open(folder)`, or on the empty one of `TraceViewer.Open()`.

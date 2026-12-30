@@ -29,10 +29,19 @@ const examples = {
     jump: 'Jump to cart',
     main: { text: 'Next difference', press: ['btn-next'] },
     layout: '#compact-compare'
+  },
+  partial: {
+    action: 'b=3&step=1',
+    guide: 'Only checkout was recorded. Jump to “Before payment” to see how the higher price changes the total for two bags.',
+    jump: 'Jump to price',
+    main: { text: 'Next difference', press: ['btn-next'] },
+    layout: '#compact-compare'
   }
 };
 
 const links = Array.from(document.querySelectorAll('nav a'));
+const scope = document.querySelector('#scope');
+document.querySelector('#show-code').addEventListener('click', () => document.querySelector('#code').showModal());
 const replay = document.querySelector('#replay');
 const jump = document.querySelector('#jump');
 const loading = document.querySelector('#loading');
@@ -41,15 +50,21 @@ let viewer = document.querySelector('#viewer');
 let example;
 
 function openExample() {
-  const active = links.find(link => link.hash === location.hash) || links[0];
-  const key = active.hash.slice(1);
+  const partial = location.hash === '#partial';
+  const active = links.find(link => link.hash === (partial ? '#compare' : location.hash)) || links[0];
+  const key = partial ? 'partial' : active.hash.slice(1);
   example = examples[key];
+  scope.hidden = active.hash !== '#compare';
+  for (const link of scope.querySelectorAll('a')) {
+    if (link.hash === location.hash) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
   const file = 'traces/' + key + '.html';
   for (const link of links) {
     if (link === active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  document.title = active.textContent + ' · Selenium Trace Viewer demo';
+  document.title = (partial ? 'Compare checkout' : active.textContent) + ' · Selenium Trace Viewer demo';
   document.querySelector('#guide').textContent = example.guide;
   jump.textContent = example.jump;
   replay.querySelector('span').textContent = example.main.text;
@@ -74,6 +89,7 @@ function openExample() {
       return;
     }
     doc.head.append(document.querySelector(example.layout || '#compact').content.cloneNode(true));
+    if (partial) doc.querySelector('#side-tabs [data-side="steps"]').click();
     next.contentWindow.dispatchEvent(new Event('resize'));
     doc.querySelector('.matrix button.open, .action-item.selected')?.scrollIntoView({ block: 'center' });
     replay.disabled = jump.disabled = false;

@@ -29,6 +29,39 @@
     </div>
   </header>
 
+  <div id="scope" hidden>
+    <span>Compare</span>
+    <a href="#compare">Whole test</a>
+    <a href="#partial">Checkout only</a>
+    <button id="show-code" aria-haspopup="dialog">View C#</button>
+  </div>
+  <dialog id="code" aria-labelledby="code-title">
+    <form method="dialog"><button aria-label="Close">✕</button></form>
+    <h2 id="code-title">Record just the checkout</h2>
+    <p>Sign in and fill the cart first. Each run saves a separate checkout trace, even when the test passes.</p>
+    <pre><code>using var driver = new ChromeDriver().WithTracing(o =&gt;
+{
+    o.AutoStart = false;
+    o.Mode = TraceMode.On;
+});
+
+// Sign in and open the cart here.
+using (driver.Trace.Record("checkout", TraceDetail.Full))
+{
+    using (driver.Trace.Step("Change the quantity"))
+    {
+        driver.Trace.Bookmark("Price per bag");
+        cart.SetQuantity("Apples", 2);
+    }
+
+    driver.Navigate().Refresh();
+    driver.Trace.Bookmark("Before payment");
+    // Check the total and place the order.
+}</code></pre>
+    <p>Open the saved traces together with <code>TraceViewer.Compare(files)</code>. In Steps, jump to <b>Before payment</b> to see why Wednesday failed.</p>
+    <a href="https://github.com/mdul/Selenium-trace-viewer/blob/main/samples/DemoShop.Compare/Program.cs" target="_blank" rel="noopener noreferrer">Open the complete C# sample ↗</a>
+  </dialog>
+
   <main>
     <iframe id="viewer" title="Interactive recording of a Demo Shop test" referrerpolicy="no-referrer"></iframe>
     <div id="loading" role="status">Opening the recording…</div>
@@ -96,6 +129,7 @@
   <!-- The same for the page that compares runs. -->
   <template id="compact-compare">
     <style>
+      .splitter.horizontal::after { left: 0; right: 0 }
       @media (min-width: 741px) {
         #details { height: 30% }
       }
@@ -112,6 +146,10 @@
         .side .facts { display: none }
         #upper { flex-direction: column-reverse }
         #sidebar { height: 36%; width: 100% !important; min-height: 100px; border-top: 1px solid var(--border) }
+        #sidebar-header:has(#jump-to:not([hidden])) { flex-direction: row; padding: 3px 6px }
+        #jump-to, #search { min-width: 0 }
+        #sidebar-header:has(#jump-to:not([hidden])) label { display: none }
+        #sidebar-header:has(#jump-to:not([hidden])) #search { width: 35% }
         #split-side { display: none }
         #details { height: 26% }
         #snapshot-bar { overflow-x: auto; flex-shrink: 0 }

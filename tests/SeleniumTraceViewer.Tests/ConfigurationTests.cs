@@ -66,6 +66,31 @@ public class ConfigurationTests
     }
 
     [Test]
+    public void NamedRecordingFilter_IsIsolatedAndTheEnvironmentReplacesIt()
+    {
+        SeleniumTrace.Configure(o => o.RecordingNames.Add("cart"));
+        var options = SeleniumTrace.Resolve(o => o.RecordingNames.Add("login"),
+            Env((SeleniumTrace.RecordingsVariable, " Checkout , pay, PAY "), (SeleniumTrace.DiagnosticsVariable, "on")));
+        Assert.That(options.RecordingNames, Has.Count.EqualTo(2));
+        Assert.That(options.RecordingNames.Contains("checkout"), Is.True);
+        Assert.That(options.RecordingNames.Contains("pay"), Is.True);
+        Assert.That(options.DiagnosticLog, Is.Not.Null);
+        var defaults = SeleniumTrace.Resolve(null, Env());
+        Assert.That(defaults.RecordingNames, Is.EquivalentTo(new[] { "cart" }));
+        Assert.That(defaults.DiagnosticLog, Is.Null);
+        Assert.That(SeleniumTrace.Resolve(o => o.DiagnosticLog = _ => { },
+            Env((SeleniumTrace.DiagnosticsVariable, "off"))).DiagnosticLog, Is.Null);
+    }
+
+    [TestCase(SeleniumTrace.RecordingsVariable, " , , ")]
+    [TestCase(SeleniumTrace.DiagnosticsVariable, "verbose")]
+    public void InvalidRecordingSettings_AreRejected(string variable, string value)
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => SeleniumTrace.Resolve(null, Env((variable, value))));
+        Assert.That(ex!.Message, Does.Contain(variable));
+    }
+
+    [Test]
     public void InvalidVariable_FailsWithAClearMessage()
     {
         var ex = Assert.Throws<InvalidOperationException>(() => SeleniumTrace.Resolve(null, Env((SeleniumTrace.DetailVariable, "medium"))));

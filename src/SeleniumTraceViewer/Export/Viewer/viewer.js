@@ -50,6 +50,16 @@ function init() {
   renderTimeline();
   wireTimeline();
   wireControls();
+  wireTraceJumps($('jump-to'), items.map(({ data }) => ({
+    step: data.step, bookmark: data.category === 'Bookmark' && data.title
+  })), i => {
+    stop();
+    $('search').value = '';
+    if (items[i].kind === 'cmd') state.showCommands = $('show-commands').checked = true;
+    renderActionList();
+    selectItem(items[i]);
+    markSelectedItem(true);
+  });
   window.addEventListener('resize', () => { renderTimeline(); layoutFrame(); updatePlayhead(); });
   document.addEventListener('keydown', onKey);
 
@@ -243,13 +253,17 @@ function renderMetadata() {
 function visibleItems() {
   const q = lower($('search').value);
   return items.filter(i => (state.showCommands || i.kind === 'action')
-    && (!q || lower(i.title).includes(q) || lower(i.data.seleniumCommandName || i.data.name).includes(q) || lower(i.data.displaySelector).includes(q)));
+    && (!q || lower(i.title).includes(q) || lower(i.data.step).includes(q)
+      || lower(i.data.seleniumCommandName || i.data.name).includes(q) || lower(i.data.displaySelector).includes(q)));
 }
 
 function renderActionList() {
   const list = $('action-list');
   list.innerHTML = '';
+  let step;
   for (const item of visibleItems()) {
+    if (item.data.step && item.data.step !== step) list.appendChild(stepHeading(item.data.step));
+    step = item.data.step;
     const div = document.createElement('div');
     div.className = 'action-item' + (item.kind === 'cmd' ? ' command' : '') + (item === state.item ? ' selected' : '');
     div.dataset.id = item.id;
@@ -640,6 +654,7 @@ function renderCallTab(a) {
       ${a.stackTrace ? `<div class="error-stack">${esc(a.stackTrace)}</div>` : ''}</div>`;
   }
   html += kv('Title', a.title);
+  if (a.step) html += kv('Step', a.step);
   html += kv('Command', a.seleniumCommandName);
   html += kv('Selector', a.displaySelector);
   html += kv('Status', a.status);
@@ -679,6 +694,7 @@ function renderCommandCall(c) {
   if (c.error) html += `<div class="error-block"><div class="error-type">WebDriver error</div><div class="error-msg">${esc(c.error)}</div></div>`;
   html += kv('Command', c.name);
   html += kv('Title', c.title);
+  if (c.step) html += kv('Step', c.step);
   html += kv('Status', c.status);
   html += kv('Start', fmtTime(c.startTime - bounds.min));
   html += kv('Duration', Math.round(c.durationMs || 0) + ' ms');

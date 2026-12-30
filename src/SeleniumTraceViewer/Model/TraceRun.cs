@@ -10,7 +10,7 @@ public class TraceRun
     public string TestId { get; set; } = string.Empty;
     public string TestName { get; set; } = string.Empty;
     public string SuiteName { get; set; } = string.Empty;
-    /// <summary>The name given to <see cref="TraceSession.Start"/>, when only a piece was recorded.</summary>
+    /// <summary>The name given to <see cref="TraceSession.Start(string)"/>, when only a piece was recorded.</summary>
     public string RecordingName { get; set; } = string.Empty;
     public string FrameworkName { get; set; } = string.Empty;
     public string SeleniumVersion { get; set; } = string.Empty;

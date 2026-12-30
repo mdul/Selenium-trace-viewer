@@ -48,9 +48,23 @@ public sealed class TraceOptions
 
     /// <summary>
     /// Record from the moment the driver is traced (default). Set to false to record only what's
-    /// between <see cref="TraceSession.Start"/> and <see cref="TraceSession.Stop"/>.
+    /// between <see cref="TraceSession.Start(string)"/> and <see cref="TraceSession.Stop"/>.
     /// </summary>
     public bool AutoStart { get; set; } = true;
+
+    /// <summary>
+    /// When nonempty, capture only explicitly started recordings with these names (case-insensitive).
+    /// This also suppresses automatic recording. SELENIUM_TRACE_RECORDINGS overrides the set.
+    /// </summary>
+    public ISet<string> RecordingNames { get; private set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Optional destination for capture diagnostics, for example <c>Console.Error.WriteLine</c>.
+    /// Messages omit page data, input values, URLs and exception messages.
+    /// </summary>
+    public Action<string>? DiagnosticLog { get; set; }
+
+    internal bool DetailFromEnvironment { get; private set; }
 
     /// <summary>Also write a self-contained <c>.html</c> viewer next to the <c>.trace.zip</c>.</summary>
     public bool ExportHtml { get; set; }
@@ -182,6 +196,7 @@ public sealed class TraceOptions
     internal TraceOptions Clone()
     {
         var copy = (TraceOptions)MemberwiseClone();
+        copy.RecordingNames = new HashSet<string>(RecordingNames, StringComparer.OrdinalIgnoreCase);
         copy.SensitiveElements = new List<string>(SensitiveElements);
         copy.SensitiveHeaders = new List<string>(SensitiveHeaders);
         copy.RedactedValues = new List<string>(RedactedValues);
@@ -210,6 +225,26 @@ public sealed class TraceOptions
             "full" => TraceDetail.Full,
             _ => throw new InvalidOperationException(
                 $"{SeleniumTrace.DetailVariable}='{detail}' is not valid. Use light or full."),
+        };
+
+        DetailFromEnvironment = !string.IsNullOrEmpty(detail);
+
+        var names = getVariable(SeleniumTrace.RecordingsVariable);
+        if (!string.IsNullOrWhiteSpace(names))
+        {
+            RecordingNames.Clear();
+            foreach (var name in names!.Split(','))
+                if (!string.IsNullOrWhiteSpace(name)) RecordingNames.Add(name.Trim());
+            if (RecordingNames.Count == 0)
+                throw new InvalidOperationException($"{SeleniumTrace.RecordingsVariable} needs at least one recording name.");
+        }
+
+        DiagnosticLog = getVariable(SeleniumTrace.DiagnosticsVariable)?.Trim().ToLowerInvariant() switch
+        {
+            null or "" => DiagnosticLog,
+            "on" or "true" or "1" => Console.Error.WriteLine,
+            "off" or "false" or "0" => null,
+            _ => throw new InvalidOperationException($"{SeleniumTrace.DiagnosticsVariable} must be on or off."),
         };
 
         var runId = getVariable(SeleniumTrace.RunIdVariable);

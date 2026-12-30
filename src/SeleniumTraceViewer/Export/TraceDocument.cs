@@ -85,7 +85,7 @@ internal static class TraceDocument
             }),
             actions = ctx.Actions.Select(a => new
             {
-                a.ActionId, a.ParentActionId, a.PageId, a.Title, a.Category,
+                a.ActionId, a.ParentActionId, a.PageId, a.Title, a.Category, a.Step,
                 a.SeleniumCommandName,
                 a.LocatorStrategy, a.LocatorValue, a.DisplaySelector,
                 a.StartTime, a.EndTime, durationMs = a.DurationMs,
@@ -130,7 +130,7 @@ internal static class TraceDocument
             }),
             commands = ctx.Commands.OrderBy(c => c.StartTime).Select(c => new
             {
-                c.CommandId, c.Name, c.Title, c.Params, c.Result, c.Error,
+                c.CommandId, c.Name, c.Title, c.Step, c.Params, c.Result, c.Error,
                 c.StartTime, c.EndTime, durationMs = c.DurationMs,
                 status = c.Status.ToString(), c.ActionId, c.IsInternal,
             }),

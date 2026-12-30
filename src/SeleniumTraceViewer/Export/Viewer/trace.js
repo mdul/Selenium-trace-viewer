@@ -267,9 +267,33 @@ function wireThemeButton(button) {
 }
 
 // ── Page parts ───────────────────────────────────────────────────────────────
+// Both viewers navigate the same labels. Use positions, since a step or bookmark can recur.
+function wireTraceJumps(select, entries, go) {
+  const options = [new Option('Jump to step or bookmark…', '')];
+  entries.forEach(({ step, bookmark }, i) => {
+    if (step && step !== entries[i - 1]?.step) options.push(new Option('Step · ' + step, String(i)));
+    if (bookmark) options.push(new Option('Bookmark · ' + bookmark, String(i)));
+  });
+  select.replaceChildren(...options);
+  select.hidden = options.length === 1;
+  select.onchange = () => {
+    const value = select.value;
+    select.selectedIndex = 0;
+    if (value) go(Number(value));
+  };
+}
+
+function stepHeading(name) {
+  const heading = document.createElement('div');
+  heading.className = 'step-heading';
+  heading.title = heading.textContent = name;
+  return heading;
+}
+
 // "Click css selector=#login" -> Click, then the selector styled as a locator, like Playwright's list.
 function titleHtml(a) {
   const title = a.title || '', sel = a.displaySelector || '';
+  if (a.category === 'Bookmark') return `<span class="bookmark">⚑ ${esc(title)}</span>`;
   const i = sel ? title.indexOf(sel) : -1;
   if (i < 0) return esc(title);
   let rest = esc(title.substring(i + sel.length));

@@ -36,7 +36,7 @@ public sealed class TraceInfo
 {
     public string TestName { get; internal set; } = "";
     public string ClassName { get; internal set; } = "";
-    /// <summary>The name given to <see cref="TraceSession.Start"/>. Empty for a whole test.</summary>
+    /// <summary>The name given to <see cref="TraceSession.Start(string)"/>. Empty for a whole test.</summary>
     public string RecordingName { get; internal set; } = "";
     public TestOutcome Outcome { get; internal set; }
     /// <summary>True when the test failed, or (outcome unknown) a Selenium action failed for good.</summary>

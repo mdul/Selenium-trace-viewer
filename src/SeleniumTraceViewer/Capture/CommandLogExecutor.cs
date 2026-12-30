@@ -91,6 +91,7 @@ internal sealed class CommandLogExecutor : ICommandExecutor
             CommandId = Context.Ids.NextCommandId(),
             Name = cmd.Name,
             Title = Describe(cmd),
+            Step = Context.IsInternal || Context.CurrentActionId != null ? null : Context.CurrentStep,
             Params = TracerScript(cmd.Parameters?.GetValueOrDefault("script") as string ?? "") != null ? null
                 : MasksTypedText(cmd) ? Redactor.Mask
                 : IsCookieCommand(cmd) && Context.Redactor.Enabled ? CookieNames(cmd.Parameters?.GetValueOrDefault("cookie"))

@@ -8,7 +8,7 @@ Add `.WithTracing()` where you create the driver. Install the matching [test fra
 
 *A failing login test against [the-internet.herokuapp.com](https://the-internet.herokuapp.com/login). The selected step's DOM snapshot shows the element it found, and the Errors tab shows why the test failed. In this example the tracer masks the password in page text and the form post. [Check what redaction covers](#secrets) before sharing traces.*
 
-**[Open the live demo](https://mdul.github.io/Selenium-trace-viewer/)** to explore three Demo Shop traces, and [four runs compared](https://mdul.github.io/Selenium-trace-viewer/#compare), in your browser.
+**[Open the live demo](https://mdul.github.io/Selenium-trace-viewer/)** to explore three Demo Shop traces. Compare four runs of [the whole test](https://mdul.github.io/Selenium-trace-viewer/#compare) or [just the checkout](https://mdul.github.io/Selenium-trace-viewer/#partial).
 
 Or download one of these and open it:
 - [`TheInternetTests.Login_WithWrongUser_FailsOnPurpose.html`](samples/traces/TheInternetTests.Login_WithWrongUser_FailsOnPurpose.html): the trace above. Chrome, `Full` detail (before, during and after every action).
@@ -77,6 +77,48 @@ using (driver.Trace.Record("cancel order"))   // the same, and also stops when t
 - A piece that isn't stopped ends with its test, or when the driver is quit.
 - `Start()` throws when the driver is already recording. To leave a part out of a normal recording, call `Stop()` before it and `Start()` after it. That gives two traces.
 - If your variable is an `IWebDriver`, use `((TracedDriver)driver).Trace`.
+
+#### Select recordings, name steps and bookmark the page
+
+For a long test, put the boundary around the part you want to inspect. This example starts after sign-in and stops as soon as the checkout block ends, even if an assertion fails.
+
+```csharp
+using var driver = new ChromeDriver().WithTracing(o =>
+{
+    o.AutoStart = false;
+    o.Mode = TraceMode.On;
+    o.ExportHtml = true;
+});
+
+SignIn(driver);
+using (driver.Trace.Record("checkout", TraceDetail.Full))
+{
+    using (driver.Trace.Step("Review cart"))
+    {
+        AddToCart(driver);
+        driver.Trace.Bookmark("Before payment");
+    }
+    using (driver.Trace.Step("Pay"))
+        SubmitPayment(driver);
+}
+SignOut(driver);
+```
+
+- `Step` groups the actions and WebDriver calls in a block. Steps can nest. `Bookmark` captures the current page with the enabled DOM and screenshot settings. Both do nothing while recording is off.
+- In the viewer, use **Jump to step or bookmark** or filter by name. When comparing runs, open **Steps** for the same controls. Use the same recording name across runs to find matching checkouts.
+- `Start("checkout", TraceDetail.Full)` also works with `Stop()`. A detail override ends with that recording. The next one uses the driver's default again. `SELENIUM_TRACE_DETAIL` overrides both.
+
+To select recordings on a CI run without editing the test, set these variables before creating the driver.
+
+```powershell
+$env:SELENIUM_TRACE_RECORDINGS = "checkout,cancel order"
+$env:SELENIUM_TRACE_MODE = "on"
+dotnet test
+```
+
+The filter matches whole recording names, ignoring case and surrounding spaces. A nonempty filter disables automatic recording and skips unnamed or unlisted `Start` and `Record` calls. All the test code still runs. If the test has no matching blocks it produces no trace. Clear the variable to restore normal recording. In code, use `o.RecordingNames.Add("checkout")`.
+
+Try [the four-run C# sample](samples/DemoShop.Compare/Program.cs) with `dotnet run --project samples/DemoShop.Compare`. Open the printed comparison HTML and jump to **Before payment** to see how a price change affected the total.
 
 ### Record now, look later
 
@@ -152,6 +194,8 @@ Set the defaults with `SeleniumTrace.Configure(...)`. Override them for one driv
 |---|---|---|
 | `Mode`: `Off`, `On`, `RetainOnFailure` | `RetainOnFailure` | `SELENIUM_TRACE_MODE` = `off` / `on` / `retain-on-failure` |
 | `AutoStart` (`false`: [record only between `Start()` and `Stop()`](#trace-only-a-piece-of-the-code)) | `true` | |
+| `RecordingNames` | empty (all) | `SELENIUM_TRACE_RECORDINGS` = comma-separated names |
+| `DiagnosticLog` | none | `SELENIUM_TRACE_DIAGNOSTICS` = `on` (standard error) / `off` |
 | `Detail`: `Light`, `Full` | `Light` | `SELENIUM_TRACE_DETAIL` = `light` / `full` |
 | `SaveTo(path)` | `selenium-traces` | `SELENIUM_TRACE_DIR` |
 | `ExportHtml` | `false` | |
@@ -173,6 +217,10 @@ Set the defaults with `SeleniumTrace.Configure(...)`. Override them for one driv
 - **When is a test "failed"?** If something reports the outcome, that decides: a [test framework package](#test-frameworks), or a call to `driver.Trace.SetTestResult(TestOutcome.Failed, message)`. Without that, a test counts as failed when a Selenium action failed and wasn't retried successfully. Repeated lookups while a `WebDriverWait` polls therefore don't count.
 
 - **No local paths by default.** Source files and stack traces are stored relative to `SourceRoot`, as in `tests/Shop/LoginTests.cs`. A file outside it keeps only its name. The machine name is left out unless `IncludeMachineName` is set.
+
+#### Diagnose missing captures
+
+Set `o.DiagnosticLog = Console.Error.WriteLine` or `SELENIUM_TRACE_DIAGNOSTICS=on`. The log explains disabled captures, Light detail, filtered recordings, open dialogs, the network fallback and failed snapshots. Look for the action ID, such as `call-0007`, or the trace ID for recording-wide messages. Diagnostics omit page text, URLs, input values and exception messages. The callback runs synchronously. Keep it short and avoid calling the driver from it.
 
 ### Secrets
 
@@ -298,6 +346,7 @@ The figures exclude the new final redaction pass over saved text resources.
 |---|---|
 | [`TheInternet.NUnit`](samples/TheInternet.NUnit/TheInternetTests.cs) | Plain Selenium tests against [the-internet.herokuapp.com](https://the-internet.herokuapp.com): login, dynamic loading, a dropdown and checkboxes. Needs internet access. |
 | [`DemoShop`](samples/DemoShop) | The shop (an in-process web server with an embedded site and a JSON API), browser setup for Chrome, Edge and Firefox, and page objects. |
+| [`DemoShop.Compare`](samples/DemoShop.Compare/Program.cs) | A console app that records just checkout in four Chrome runs, bookmarks the price and exports the comparison. |
 | [`DemoShop.NUnit`](samples/DemoShop.NUnit/ShopTests.cs) | Plain `[SetUp]`/`[TearDown]` with `TraceViewer.Selenium.NUnit`, one `[TestFixture]` per browser, and a fixture that shares one signed-in browser between tests. |
 | [`DemoShop.MSTest`](samples/DemoShop.MSTest/ShopTests.cs) | `MSTestTraceTestBase`, one `[TestClass]` per browser, and a shared browser per class. |
 | [`DemoShop.Xunit`](samples/DemoShop.Xunit/ShopTests.cs) | xUnit v3: a driver per test, and a class fixture that shares a signed-in browser. |
@@ -412,7 +461,7 @@ For feedback, [open an issue](https://github.com/mdul/Selenium-trace-viewer/issu
 - **Selenium 4 only.**
 - **Chrome/Edge only for network capture and response bodies.** They come from the browser's DevTools connection. Firefox and other browsers still get actions, snapshots, screenshots, console messages and the WebDriver log.
 - **Requests a new tab makes in its first moments can be missed.** Each tab is attached as soon as the browser announces it. Requests sent before that, such as the first load of a window opened by a click, may not appear.
-- **The command log relies on Selenium internals.** It swaps a private field on `WebDriver`, because Selenium 4 has no public hook. If a future Selenium version changes that field, the log is silently skipped and everything else keeps working.
+- **The command log relies on Selenium internals.** It swaps a private field on `WebDriver`, because Selenium 4 has no public hook. If that field changes, tracing continues without the command log. Enable [diagnostics](#diagnose-missing-captures) to see when this happens.
 - **Traces contain what the page contained,** apart from what [redaction](#secrets) removes. Treat them like test logs: secrets that aren't typed into a sensitive field or passed to `Redact()` stay in, and screenshots are never altered.
 - **No continuous video.** The film strip and playback are built from the screenshots, so nothing that happens between actions is captured.
 - **Every snapshot stores the full DOM,** with no deduplication between snapshots. `Full` traces of long tests on heavy pages are large.

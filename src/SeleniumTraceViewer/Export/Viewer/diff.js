@@ -303,7 +303,8 @@ function compareRuns(A, B) {
       for (let k = 1; k <= 4 && 2 * k <= steps.length; k++) {
         const now = steps.slice(-k), before = steps.slice(-2 * k, -k);
         // A click can be tried again too, but one that worked and is repeated is another click.
-        if (!now.every((s, i) => s.name === before[i].name && (s.reads || last(before[i].tries).failed))) continue;
+        if (!now.every((s, i) => s.name === before[i].name && (s.reads || last(before[i].tries).failed)
+          && s.tries[0].data.step === before[i].tries[0].data.step)) continue;
         const paused = now[0].tries[0].start - last(last(before).tries).end >= PAUSE;
         if (!paused && !before.some(s => last(s.tries).failed)) continue;
         before.forEach((s, i) => s.tries.push(...now[i].tries));

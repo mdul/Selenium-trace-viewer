@@ -140,7 +140,7 @@ internal class ConsoleCollector
                 ctx.AddConsoleMessage(msg);
             }
         }
-        catch { }
+        catch { ctx.Diagnose("Console messages could not be read from the current page."); }
         return collected;
     }
 

@@ -6,6 +6,8 @@ public class TraceAction
     public string? ParentActionId { get; set; }
     public string PageId { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
+    /// <summary>The enclosing named step, including any parent steps.</summary>
+    public string? Step { get; set; }
     public string Category { get; set; } = string.Empty;
     public string SeleniumCommandName { get; set; } = string.Empty;
     public string LocatorStrategy { get; set; } = string.Empty;

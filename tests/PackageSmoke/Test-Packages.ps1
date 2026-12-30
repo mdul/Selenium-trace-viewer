@@ -109,6 +109,8 @@ $config = Join-Path $work 'NuGet.Config'
 $env:SmokeVersion = $version
 $env:SELENIUM_TRACE_MODE = $null
 $env:SELENIUM_TRACE_DETAIL = $null
+$env:SELENIUM_TRACE_RECORDINGS = $null
+$env:SELENIUM_TRACE_DIAGNOSTICS = $null
 $env:NUGET_PACKAGES = Join-Path $work 'packages'
 $runtimeTargets = @('net10.0')
 if ($IsWindows) { $runtimeTargets += 'net48' }
@@ -139,6 +141,16 @@ driver.Navigate().GoToUrl(new System.Uri(html).AbsoluteUri);
 var wait = new OpenQA.Selenium.Support.UI.WebDriverWait(driver, System.TimeSpan.FromSeconds(10));
 wait.Until(d => ((IJavaScriptExecutor)d).ExecuteScript(
     "return document.getElementById('snapshot-frame').contentDocument?.getElementById('try')?.textContent === 'Try it'") is true);
+driver.Navigate().GoToUrl("data:text/html,<button id='try'>Try it</button>");
+using (driver.Trace.Record("checkout", TraceDetail.Full))
+using (driver.Trace.Step("Review"))
+    driver.Trace.Bookmark("Price");
+var piece = driver.Trace.Result ?? throw new System.Exception("Named recording was not saved");
+if (piece == trace) throw new System.Exception("Expected a second trace");
+var comparison = TraceViewer.ExportComparison(trace.TraceLocation, piece.TraceLocation);
+driver.Navigate().GoToUrl(new System.Uri(comparison).AbsoluteUri);
+wait.Until(d => ((IJavaScriptExecutor)d).ExecuteScript(
+    "return [...document.getElementById('jump-to').options].some(o => o.text === 'Bookmark · Price')") is true);
 '@ | Set-Content -LiteralPath "$project/Program.cs"
     } else {
         Copy-Item -LiteralPath "$PSScriptRoot/Lifecycle.cs" -Destination $project

@@ -2,7 +2,7 @@
 
 {Description}
 
-[Open the live demo](https://mdul.github.io/Selenium-trace-viewer/) to explore recorded traces in your browser.
+[Open the live demo](https://mdul.github.io/Selenium-trace-viewer/) to compare four runs of [the whole test](https://mdul.github.io/Selenium-trace-viewer/#compare) or [just the checkout](https://mdul.github.io/Selenium-trace-viewer/#partial).
 
 ## Install
 
@@ -43,7 +43,9 @@ System.Console.WriteLine(trace.ViewerLocation);
 
 For normal test runs, use `new ChromeDriver().WithTracing()`. The default `RetainOnFailure` saves a ZIP when a Selenium action fails without a successful retry. With an adapter, the test outcome decides, including failed assertions. If you dispose the driver in the test body, the adapter can finish saving after the runner reports the result.
 
-To trace only a piece of the code, set `o.AutoStart = false` and put `driver.Trace.Start("checkout")` and `driver.Trace.Stop()` around it. [More about pieces](https://github.com/mdul/Selenium-trace-viewer#trace-only-a-piece-of-the-code).
+To [trace only a piece of the code](https://github.com/mdul/Selenium-trace-viewer#trace-only-a-piece-of-the-code), set `o.AutoStart = false` and wrap that section in `using (driver.Trace.Record("checkout", TraceDetail.Full)) { ... }`. The block stops recording even on exceptions. Group actions with `using (driver.Trace.Step("Review cart")) { ... }` and capture the current page with `driver.Trace.Bookmark("Before payment")`.
+
+Set `SELENIUM_TRACE_RECORDINGS=checkout` to capture only that named recording. Set `SELENIUM_TRACE_DIAGNOSTICS=on` to [diagnose missing captures](https://github.com/mdul/Selenium-trace-viewer#diagnose-missing-captures).
 
 To look through a whole folder of traces later, for example after a nightly run, use [`TraceViewer.Open("path/to/traces")`](https://github.com/mdul/Selenium-trace-viewer#record-now-look-later). `TraceViewer.ExportHtml("path/to/test.trace.zip")` converts one trace to HTML. [`TraceViewer.Compare(a, b)`](https://github.com/mdul/Selenium-trace-viewer#compare-runs) shows what differs between two or more runs of a test. Captured resources are embedded in the viewer.
 

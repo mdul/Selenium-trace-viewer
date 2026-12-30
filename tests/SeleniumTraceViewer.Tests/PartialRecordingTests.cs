@@ -96,6 +96,124 @@ public class PartialRecordingTests
     }
 
     [Test]
+    public void Filter_LeavesTheBrowserRunningAndCapturesOnlyMatchingNames()
+    {
+        var options = SeleniumTrace.Resolve(o =>
+        {
+            o.Mode = TraceMode.On;
+            o.SaveTo(_dir);
+        }, key => key switch
+        {
+            SeleniumTrace.RecordingsVariable => " checkout, cancel ",
+            SeleniumTrace.DetailVariable => "light",
+            _ => null
+        });
+        var driver = _driver = new TracedDriver(TestDrivers.Chrome(), options);
+        Assert.That(driver.Trace.IsRecording, Is.False, "A filter suppresses automatic recording");
+        using (driver.Trace.Record("login"))
+        using (driver.Trace.Step("outside"))
+        {
+            driver.Navigate().GoToUrl(Page("static-page.html"));
+            driver.Trace.Bookmark("skipped");
+        }
+        driver.Trace.Start("CHECKOUT", TraceDetail.Full);
+        Assert.That(driver.Trace.Detail, Is.EqualTo(TraceDetail.Light), "The environment takes precedence");
+        driver.FindElement(By.Id("btn-primary"));
+        var saved = driver.Trace.Stop();
+        Assert.That(driver.Context.Actions, Has.Count.EqualTo(1));
+        Assert.That(TraceJson(saved!), Does.Not.Contain("skipped").And.Not.Contain("outside"));
+        driver.Trace.Start();
+        Assert.That(driver.Trace.Stop(), Is.Null, "An unmatched piece must not return the previous file");
+        driver.Trace.Start("check");
+        Assert.That(driver.Trace.IsRecording, Is.False, "Names match in full");
+        driver.Trace.Stop();
+        using (driver.Trace.Record("Cancel")) driver.Trace.Bookmark("selected");
+        Assert.That(driver.Trace.SavedTraces, Has.Count.EqualTo(2));
+        Assert.That(driver.Context.Actions.Single().Title, Is.EqualTo("selected"));
+    }
+
+    [Test]
+    public void DetailOverrides_AffectArtifactsAndMetadataForOnePiece()
+    {
+        var driver = Create();
+        driver.Navigate().GoToUrl(Page("static-page.html"));
+        using (driver.Trace.Record("full", TraceDetail.Full))
+        {
+            Assert.That(driver.Trace.Detail, Is.EqualTo(TraceDetail.Full));
+            driver.FindElement(By.Id("btn-primary"));
+            Assert.That(driver.Context.Actions.Single().AfterSnapshotId, Is.Not.Null);
+        }
+        Assert.That(TraceJson(driver.Trace.Result!), Does.Contain("\"traceDetail\": \"Full\""));
+        Assert.That(driver.Trace.Detail, Is.EqualTo(TraceDetail.Light));
+        driver.Trace.Start("normal");
+        driver.FindElement(By.Id("btn-primary"));
+        Assert.That(driver.Context.Actions.Single().AfterSnapshotId, Is.Null);
+        Assert.That(TraceJson(driver.Trace.Stop()!), Does.Contain("\"traceDetail\": \"Light\""));
+    }
+
+    [Test]
+    public void StepsAndBookmarks_AreRedactedAndNavigableInBothViewers()
+    {
+        var driver = Create(configure: o => { o.ExportHtml = true; o.Redact("private-value"); });
+        driver.Navigate().GoToUrl(Page("static-page.html"));
+        using (driver.Trace.Record("checkout"))
+        {
+            using (driver.Trace.Step("Review"))
+            {
+                driver.FindElement(By.Id("btn-primary"));
+                using (driver.Trace.Step("Pay private-value"))
+                {
+                    _ = driver.Title;
+                    driver.Trace.Bookmark("<before> private-value");
+                }
+                driver.Trace.Bookmark("Done");
+            }
+            driver.FindElement(By.Id("btn-primary"));
+        }
+        var actions = driver.Context.Actions;
+        Assert.That(actions.Select(a => a.Step), Is.EqualTo(new[] { "Review", "Review › Pay private-value", "Review", null }));
+        Assert.That(actions[1].AfterSnapshotId, Is.Not.Null);
+        Assert.That(actions[1].AfterScreenshotId, Is.Not.Null);
+        Assert.That(driver.Context.Commands.Single(c => c.Name == "getTitle" && !c.IsInternal).Step, Is.EqualTo(actions[1].Step));
+        var saved = driver.Trace.Result!;
+        Assert.That(TraceJson(saved), Does.Not.Contain("private-value"));
+        Assert.That(File.ReadAllText(saved.ViewerLocation!), Does.Not.Contain("private-value"));
+        var comparison = TraceViewer.ExportComparison(saved.TraceLocation, saved.TraceLocation);
+        var browser = driver.WrappedDriver;
+        foreach (var path in new[] { saved.ViewerLocation!, comparison })
+        {
+            browser.Navigate().GoToUrl(new Uri(path).AbsoluteUri);
+            Assert.That(browser.FindElement(By.Id("jump-to")).Displayed, Is.True);
+            var search = browser.FindElement(By.Id("search"));
+            search.SendKeys("Pay");
+            Assert.That(browser.FindElements(By.CssSelector(".action-item")), Has.Count.EqualTo(2));
+            Assert.That(browser.FindElement(By.ClassName("step-heading")).Text, Is.EqualTo("Review › Pay [redacted]"));
+            var jump = new OpenQA.Selenium.Support.UI.SelectElement(browser.FindElement(By.Id("jump-to")));
+            jump.SelectByText("Bookmark · <before> [redacted]");
+            Assert.That(browser.FindElement(By.CssSelector(".action-item.selected .bookmark")).Text, Does.Contain("<before>"));
+            jump.SelectByText("Bookmark · Done");
+            Assert.That(browser.FindElement(By.CssSelector(".action-item.selected .bookmark")).Text, Does.Contain("Done"));
+        }
+    }
+
+    [Test]
+    public void Diagnostics_ExplainMissingCapturesWithoutLeakingDataOrFailingTheTest()
+    {
+        var log = new List<string>();
+        var driver = Create(configure: o =>
+        {
+            o.CaptureScreenshots = o.CaptureDomSnapshots = o.CaptureNetwork = false;
+            o.DiagnosticLog = message => { log.Add(message); throw new IOException("unavailable log"); };
+        });
+        using (driver.Trace.Record("private-name"))
+            driver.Navigate().GoToUrl("data:text/html,private-content");
+        var text = string.Join("\n", log);
+        Assert.That(text, Does.Contain("CaptureScreenshots").And.Contain("CaptureDomSnapshots").And.Contain("CaptureNetwork"));
+        Assert.That(text, Does.Not.Contain("private"));
+        Assert.That(driver.Trace.Result, Is.Not.Null);
+    }
+
+    [Test]
     public void FirstAction_ShowsThePageThePieceStartedOn()
     {
         var driver = Create();

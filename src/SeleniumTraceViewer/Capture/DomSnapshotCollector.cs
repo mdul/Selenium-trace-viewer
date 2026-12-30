@@ -215,9 +215,13 @@ try {
                 }
                 if (doc.TryGetProperty("html", out var tree))
                     Store(snap, tree.GetRawText(), ctx);
+                else ctx.Diagnose($"{phase} DOM snapshot failed in the page serializer.");
+                if (doc.TryGetProperty("truncated", out var truncated) && truncated.ValueKind == JsonValueKind.True)
+                    ctx.Diagnose($"{phase} DOM snapshot reached the node limit and was truncated.");
             }
+            else ctx.Diagnose($"{phase} DOM snapshot returned no data.");
         }
-        catch { /* DOM capture is best-effort */ }
+        catch (Exception ex) { ctx.Diagnose($"{phase} DOM snapshot failed ({ex.GetType().Name})."); }
 
         snap.CollectionDurationMs = sw.Elapsed.TotalMilliseconds;
         ctx.AddSnapshot(snap);

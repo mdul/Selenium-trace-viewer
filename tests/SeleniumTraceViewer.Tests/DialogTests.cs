@@ -328,10 +328,14 @@ public class DialogTests
     [Test]
     public void StartAndStop_LeaveTheDialogOpen()
     {
-        var driver = OpenPage(configure: o => o.AutoStart = false);
+        var diagnostics = new List<string>();
+        var driver = OpenPage(configure: o => { o.AutoStart = false; o.DiagnosticLog = diagnostics.Add; });
         driver.ExecuteScript("console.log('before the piece')");
         driver.Trace.Start("click");
         Click(driver, "btn-confirm");
+        driver.Trace.Bookmark("Pending confirmation");
+        Assert.That(diagnostics, Has.Some.Contains("open dialog"));
+        Assert.That(diagnostics, Has.None.Contains("Pending confirmation"));
         driver.Trace.Stop();
 
         driver.Trace.Start("answer");

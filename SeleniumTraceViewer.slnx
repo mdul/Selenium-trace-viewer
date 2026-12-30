@@ -3,6 +3,7 @@
     <Project Path="benchmarks/SeleniumTraceViewer.Benchmarks/SeleniumTraceViewer.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/samples/">
+    <Project Path="samples/DemoShop.Compare/DemoShop.Compare.csproj" />
     <Project Path="samples/DemoShop.MSTest/DemoShop.MSTest.csproj" />
     <Project Path="samples/DemoShop.NUnit/DemoShop.NUnit.csproj" />
     <Project Path="samples/DemoShop.Xunit/DemoShop.Xunit.csproj" />

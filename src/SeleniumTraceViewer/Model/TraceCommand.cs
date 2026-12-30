@@ -9,6 +9,8 @@ public class TraceCommand
     public string CommandId { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
+    /// <summary>The enclosing named step for a standalone WebDriver call.</summary>
+    public string? Step { get; set; }
     public string? Params { get; set; }
     public string? Result { get; set; }
     public string? Error { get; set; }

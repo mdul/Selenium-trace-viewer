@@ -9,7 +9,7 @@ namespace SeleniumTraceViewer;
 
 /// <summary>
 /// The recording behind a <see cref="TracedDriver"/>. It normally covers the driver's whole life;
-/// <see cref="Start"/>, <see cref="Stop"/> and <see cref="Record"/> limit it to a piece of the code.
+/// <see cref="Start(string)"/>, <see cref="Stop"/> and <see cref="Record(string)"/> limit it to a piece of the code.
 /// Quitting or disposing the driver stops capture.
 /// A framework hook can finalize retention later when the test result is known.
 /// </summary>
@@ -48,7 +48,9 @@ public sealed class TraceSession
         public string? WorkDir { get; init; }
         public string? Name { get; init; }
 
-        /// <summary>Begun by <see cref="Start"/>, so it ends with its test and isn't continued in the next.</summary>
+        public TraceDetail Detail { get; init; }
+
+        /// <summary>Begun by <see cref="Start(string)"/>, so it ends with its test and isn't continued in the next.</summary>
         public bool Manual { get; init; }
 
         public TestOutcome Outcome { get; set; }
@@ -73,7 +75,8 @@ public sealed class TraceSession
     public TraceContext Context => _current.Context;
 
     public TraceMode Mode => Options.Mode;
-    public TraceDetail Detail => Options.Detail;
+    /// <summary>The active recording's detail, or the driver's default between recordings.</summary>
+    public TraceDetail Detail => _recording ? _current.Detail : Options.Detail;
 
     /// <summary>True while the session is capturing browser actions.</summary>
     public bool IsRecording => _recording;
@@ -88,7 +91,7 @@ public sealed class TraceSession
     public StoredTrace? Result { get; private set; }
 
     /// <summary>
-    /// Every trace saved by this driver. One, unless pieces are recorded with <see cref="Start"/>,
+    /// Every trace saved by this driver. One, unless pieces are recorded with <see cref="Start(string)"/>,
     /// or the driver is shared by several tests and a test-framework package splits its
     /// recording into one trace per test.
     /// </summary>
@@ -106,10 +109,15 @@ public sealed class TraceSession
         _owner = TestFrameworks.CurrentTest;
         // Until something is recorded: an empty context, without a folder on disk.
         _current = new Recording(new TraceContext(NewRun(_owner, TestIdFor(_owner, rotated: false)), Path.Combine(Path.GetTempPath(), "selenium-trace-viewer", "off"),
-            createDirectory: false) { Redactor = _redactor }, _owner);
-        if (options.Mode == TraceMode.Off) return;
+            createDirectory: false) { Redactor = _redactor, DiagnosticLog = options.DiagnosticLog }, _owner);
+        if (options.Mode == TraceMode.Off)
+        {
+            Context.Diagnose("Recording disabled by TraceMode.Off.");
+            return;
+        }
 
-        if (options.AutoStart) Begin(_owner, name: null, manual: false);
+        if (options.RecordingNames.Count > 0) Context.Diagnose("Waiting for a matching named recording.");
+        else if (options.AutoStart) Begin(_owner, name: null, manual: false);
         if (Interlocked.Exchange(ref _exitHookInstalled, 1) == 0)
             AppDomain.CurrentDomain.ProcessExit += (_, _) => StopAll();
     }
@@ -124,9 +132,14 @@ public sealed class TraceSession
     /// </summary>
     /// <param name="name">Names the piece. Shown in the viewer and added to the file name.</param>
     /// <exception cref="InvalidOperationException">Already recording, or the driver was quit.</exception>
-    public void Start(string? name = null)
+    public void Start(string? name = null) => StartRecording(name, null);
+
+    /// <summary>Starts a piece with its own detail level. SELENIUM_TRACE_DETAIL still takes precedence.</summary>
+    public void Start(string? name, TraceDetail detail) => StartRecording(name, detail);
+
+    private Recording? StartRecording(string? name, TraceDetail? detail)
     {
-        if (Options.Mode == TraceMode.Off) return;
+        if (Options.Mode == TraceMode.Off) return null;
         lock (_gate)
         {
             if (_closed) throw new InvalidOperationException("The driver was quit or disposed: there is nothing left to record.");
@@ -134,18 +147,33 @@ public sealed class TraceSession
             if (_recording)
                 throw new InvalidOperationException("The driver is already recording. Create it with WithTracing(o => o.AutoStart = false) " +
                     "to record only what's between Start() and Stop(), or call Stop() first.");
-            Begin(TestFrameworks.CurrentTest, name, manual: true);
+            if (Options.RecordingNames.Count > 0 && (name == null || !Options.RecordingNames.Contains(name.Trim())))
+            {
+                _lastStop = null;
+                Context.Diagnose("Recording skipped by the recording name filter.");
+                return null;
+            }
+            Begin(TestFrameworks.CurrentTest, name, manual: true, detail);
+            return _current;
         }
     }
 
     /// <summary>
     /// Records until the returned object is disposed: <c>using (driver.Trace.Record("checkout")) { ... }</c>.
-    /// The same as <see cref="Start"/> and <see cref="Stop"/>, also when the piece throws.
+    /// The same as <see cref="Start(string)"/> and <see cref="Stop"/>, also when the piece throws.
     /// </summary>
-    public IDisposable Record(string? name = null)
+    public IDisposable Record(string? name = null) => RecordPiece(name, null);
+
+    /// <summary>Records a piece at the requested detail level until disposal, including on exceptions.</summary>
+    public IDisposable Record(string? name, TraceDetail detail) => RecordPiece(name, detail);
+
+    private IDisposable RecordPiece(string? name, TraceDetail? detail)
+        => StartRecording(name, detail) is { } recording ? new Piece(this, recording) : Inactive.Instance;
+
+    private sealed class Inactive : IDisposable
     {
-        Start(name);
-        return new Piece(this, _current);
+        public static readonly Inactive Instance = new();
+        public void Dispose() { }
     }
 
     private sealed class Piece(TraceSession session, Recording recording) : IDisposable
@@ -157,29 +185,70 @@ public sealed class TraceSession
         }
     }
 
-    private void Begin(TestIdentity? test, string? name, bool manual)
+    /// <summary>Groups the actions and WebDriver calls inside a using block. Steps can be nested.</summary>
+    public IDisposable Step(string name)
     {
-        _current = NewRecording(previous: null, test, name, manual);
+        if (!_recording) return Inactive.Instance;
+        BeforeAction();
+        if (!_recording) return Inactive.Instance;
+        return Context.BeginStep(Label(name));
+    }
+
+    /// <summary>Adds a named, navigable capture of the current page. Does nothing between recordings.</summary>
+    public void Bookmark(string name)
+    {
+        if (!_recording) return;
+        using var scope = new TraceActionScope(this, _driver, Context.CurrentPageId, Label(name), "Bookmark");
+        scope.Action.Category = "Bookmark";
+        scope.Complete();
+    }
+
+    private static string Label(string name) => string.IsNullOrWhiteSpace(name)
+        ? throw new ArgumentException("A name is required.", nameof(name)) : name.Trim();
+
+    private void Begin(TestIdentity? test, string? name, bool manual, TraceDetail? detail = null)
+    {
+        _current = NewRecording(previous: null, test, name, manual, detail);
         _lastStop = null;
         Network = new NetworkCollector();
         using (Context.BeginInternal())
         {
-            CommandLogExecutor.TryAttach(_driver, Context);
+            AttachCommandLog();
             Network.Start(_driver, Options.CaptureNetwork);
+            ExplainCapture();
             var dialogOpen = Options.CaptureConsole && manual && DialogOpen();
             Console.IgnoreBefore = dialogOpen ? Clock.WallTimeMs() : 0;
-            if (Options.CaptureConsole && !dialogOpen) Console.InstallOnNewDocuments(_driver);
+            if (Options.CaptureConsole && !dialogOpen && !Console.InstallOnNewDocuments(_driver))
+                Context.Diagnose("Console hook unavailable during page load. Messages will be collected at actions.");
             if (manual)
             {
                 // What the browser logged before the piece isn't part of it.
                 if (Options.CaptureConsole && !dialogOpen) Console.Discard(_driver);
-                if (Options.CaptureNetwork) Network.Discard(_driver);
+                if (Options.CaptureNetwork) Network.Discard(_driver, Context);
             }
         }
         _recording = true;
         StartSnapshotDue = manual;
         SwitchPage();
         UpdateRegistration();
+    }
+
+    private void AttachCommandLog()
+    {
+        if (!CommandLogExecutor.TryAttach(_driver, Context))
+            Context.Diagnose("WebDriver command log unavailable. This driver does not expose a compatible command executor.");
+    }
+
+    private void ExplainCapture()
+    {
+        if (Options.DiagnosticLog == null) return;
+        if (_current.Detail == TraceDetail.Light)
+            Context.Diagnose("Light detail omits intermediate captures and most successful lookups.");
+        if (!Options.CaptureScreenshots) Context.Diagnose("Screenshots disabled by CaptureScreenshots.");
+        if (!Options.CaptureDomSnapshots) Context.Diagnose("DOM snapshots disabled by CaptureDomSnapshots.");
+        if (!Options.CaptureConsole) Context.Diagnose("Console capture disabled by CaptureConsole.");
+        if (!Options.CaptureNetwork) Context.Diagnose("Network capture disabled by CaptureNetwork.");
+        else if (!Network.Connected) Context.Diagnose("DevTools unavailable. Trying the Chromium performance log for network events.");
     }
 
     /// <summary>
@@ -247,7 +316,7 @@ public sealed class TraceSession
         return test?.Id == _owner?.Id ? Options.TestId?.Trim() ?? "" : "";
     }
 
-    private TraceRun NewRun(TestIdentity? test, string testId, string? name = null)
+    private TraceRun NewRun(TestIdentity? test, string testId, string? name = null, TraceDetail? detail = null)
     {
         // An explicit name applies to the driver's own test; a shared driver's later traces
         // are named after the tests they belong to.
@@ -265,17 +334,20 @@ public sealed class TraceSession
             MachineName = Options.IncludeMachineName ? Environment.MachineName : "",
             Platform = Environment.OSVersion.Platform.ToString(),
             Os = Environment.OSVersion.VersionString,
-            TraceDetail = Options.Detail.ToString(),
+            TraceDetail = (detail ?? Options.Detail).ToString(),
             SeleniumVersion = typeof(IWebDriver).Assembly.GetName().Version?.ToString() ?? "",
         };
     }
 
-    private Recording NewRecording(TraceContext? previous, TestIdentity? test, string? name = null, bool manual = false)
+    private Recording NewRecording(TraceContext? previous, TestIdentity? test, string? name = null,
+        bool manual = false, TraceDetail? detail = null)
     {
-        var run = NewRun(test, TestIdFor(test, rotated: previous != null), name);
+        var effectiveDetail = Options.DetailFromEnvironment ? Options.Detail : detail ?? Options.Detail;
+        var run = NewRun(test, TestIdFor(test, rotated: previous != null), name, effectiveDetail);
         var workDir = Path.Combine(Path.GetTempPath(), "selenium-trace-viewer", run.TraceId.Replace("trace-", ""));
         // Ids continue across a shared driver's traces, so pages (windows) keep their ids.
-        var context = new TraceContext(run, Path.Combine(workDir, "resources"), ids: previous?.Ids) { Redactor = _redactor };
+        var context = new TraceContext(run, Path.Combine(workDir, "resources"), ids: previous?.Ids)
+            { Redactor = _redactor, DiagnosticLog = Options.DiagnosticLog };
         if (previous == null)
         {
             PopulateBrowserInfo(_driver, run);
@@ -288,7 +360,7 @@ public sealed class TraceSession
             context.CurrentWindow = previous.CurrentWindow;
             foreach (var page in previous.Pages) context.AddPage(page);
         }
-        return new Recording(context, test) { WorkDir = workDir, Name = name, Manual = manual };
+        return new Recording(context, test) { WorkDir = workDir, Name = name, Manual = manual, Detail = effectiveDetail };
     }
 
     /// <summary>
@@ -430,13 +502,13 @@ public sealed class TraceSession
             Save(finished);
             _current = NewRecording(finished.Context, next);
             using (Context.BeginInternal())
-                CommandLogExecutor.TryAttach(_driver, Context);
+                AttachCommandLog();
         }
     }
 
     /// <summary>
     /// Stops recording and saves the trace if the mode says it should be kept. The browser stays
-    /// open and the driver keeps working; <see cref="Start"/> begins another trace.
+    /// open and the driver keeps working; <see cref="Start(string)"/> begins another trace.
     /// <see cref="TracedDriver.Quit"/> and <see cref="TracedDriver.Dispose"/> stop on their own. With a
     /// framework hook, retention can wait for the test outcome. Call again after completion to retrieve the result.
     /// Save failures are reported in <see cref="SaveError"/>.
@@ -596,7 +668,7 @@ public sealed class TraceSession
                 Network.FlushPending(Context, lastActionId);
             }
         }
-        catch { /* the browser may already be gone */ }
+        catch { Context.Diagnose("Could not read the final browser logs before stopping."); }
     }
 
     private TraceInfo BuildInfo(Recording recording)

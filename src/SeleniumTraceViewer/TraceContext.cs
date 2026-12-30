@@ -9,6 +9,37 @@ public class TraceContext
     internal IdGenerator Ids { get; }
     internal ResourceStore Resources { get; }
     internal Redactor Redactor { get; set; } = Redactor.None;
+    internal Action<string>? DiagnosticLog { get; set; }
+
+    // Only fixed reasons and generated IDs go to the log. Browser exceptions can contain secrets.
+    internal void Diagnose(string reason)
+    {
+        if (DiagnosticLog == null) return;
+        try { DiagnosticLog($"Selenium trace [{CurrentActionId ?? Run.TraceId}] {reason}"); }
+        catch { /* a logging failure must never fail a test */ }
+    }
+
+    private readonly List<StepScope> _steps = new();
+    internal string? CurrentStep { get; private set; }
+
+    internal IDisposable BeginStep(string name)
+    {
+        var scope = new StepScope(this, name);
+        _steps.Add(scope);
+        UpdateStep();
+        return scope;
+    }
+
+    private void UpdateStep() => CurrentStep = _steps.Count == 0 ? null : string.Join(" › ", _steps.Select(s => s.Name));
+
+    private sealed class StepScope(TraceContext context, string name) : IDisposable
+    {
+        public string Name { get; } = name;
+        public void Dispose()
+        {
+            if (context._steps.Remove(this)) context.UpdateStep();
+        }
+    }
 
     /// <summary>DOM snapshots are written here as they're captured (next to the resource folder).</summary>
     internal string DomDir => Path.Combine(Path.GetDirectoryName(Resources.ResourceDir)!, "dom");

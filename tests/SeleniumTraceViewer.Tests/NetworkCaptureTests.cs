@@ -69,8 +69,9 @@ public class NetworkCaptureTests
         var dir = Path.Combine(Path.GetTempPath(), "stv-network-" + Guid.NewGuid().ToString("N"));
         var options = TestDrivers.HeadlessChromeOptions();
         options.SetLoggingPreference("performance", LogLevel.All);
+        var diagnostics = new List<string>();
         var traced = TestDrivers.Chrome(options)
-            .WithTracing(o => { o.Mode = TraceMode.On; o.SaveTo(dir); o.TestName = "Fallback"; });
+            .WithTracing(o => { o.Mode = TraceMode.On; o.SaveTo(dir); o.TestName = "Fallback"; o.DiagnosticLog = diagnostics.Add; });
         try
         {
             traced.Navigate().GoToUrl(TestDrivers.PageUrl("static-page.html"));
@@ -78,6 +79,8 @@ public class NetworkCaptureTests
 
             var urls = traced.Context.NetworkEntries.Select(e => e.Url).ToList();
             Assert.That(urls.Any(u => u.EndsWith("static-page.html")), $"got: {string.Join(", ", urls)}");
+            Assert.That(diagnostics, Has.Some.Contains("performance log"));
+            Assert.That(diagnostics, Has.None.Contains("Network capture unavailable"));
         }
         finally
         {

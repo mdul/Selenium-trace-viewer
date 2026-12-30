@@ -160,7 +160,7 @@ internal class NetworkCollector
             while (_events.TryDequeue(out var ev))
             {
                 try { Handle(ev, to); }
-                catch { }
+                catch { ctx.Diagnose("A DevTools network event could not be processed."); }
             }
             return;
         }
@@ -168,7 +168,7 @@ internal class NetworkCollector
 
         IEnumerable<OpenQA.Selenium.LogEntry> entries;
         try { entries = driver.Manage().Logs.GetLog(PerformanceLogType); }
-        catch { _unavailable = true; return; }
+        catch { PerformanceLogUnavailable(ctx); return; }
 
         foreach (var logEntry in entries)
         {
@@ -179,16 +179,22 @@ internal class NetworkCollector
                 var method = message.GetProperty("method").GetString();
                 if (method != null) Handle(new NetworkEvent(method, message.GetProperty("params"), Session: null), to);
             }
-            catch { }
+            catch { ctx.Diagnose("A performance log event could not be processed."); }
         }
     }
 
     /// <summary>Drops what the performance log holds from before the recording. The DevTools connection has no history.</summary>
-    public void Discard(IWebDriver driver)
+    public void Discard(IWebDriver driver, TraceContext ctx)
     {
         if (_cdp != null) return;
         try { driver.Manage().Logs.GetLog(PerformanceLogType); }
-        catch { _unavailable = true; }
+        catch { PerformanceLogUnavailable(ctx); }
+    }
+
+    private void PerformanceLogUnavailable(TraceContext ctx)
+    {
+        _unavailable = true;
+        ctx.Diagnose("Network capture unavailable. Use Chrome or Edge with DevTools access or the performance log enabled.");
     }
 
     /// <summary>Adds requests still in flight at the end of the run.</summary>
@@ -271,15 +277,18 @@ internal class NetworkCollector
     {
         var e = pending.Entry;
         if (!BodyResourceTypes.Contains(e.ResourceType)) return;
-        if (e.Status < 200 || e.Status >= 300 || e.BodySize > MaxBodyBytes) return;
+        if (e.Status < 200 || e.Status >= 300) return;
+        const string tooLarge = "Network response body skipped because it exceeds 5 MiB.";
+        if (e.BodySize > MaxBodyBytes) { to.Trace.Diagnose(tooLarge); return; }
         try
         {
             var bytes = _cdp is { } cdp ? ReadBody(cdp, pending) : ReadBody(to.Driver, pending);
-            if (bytes == null || bytes.Length > MaxBodyBytes) return;
+            if (bytes == null) { to.Trace.Diagnose("Network response body unavailable from the browser."); return; }
+            if (bytes.Length > MaxBodyBytes) { to.Trace.Diagnose(tooLarge); return; }
             var extension = e.ResourceType == "Stylesheet" ? ".css" : ExtensionFor(e.MimeType.Split(';')[0].Trim());
             e.BodySha1 = to.Trace.Resources.SaveBytes("body", extension, bytes);
         }
-        catch { /* evicted or unavailable; omit the missing asset */ }
+        catch { to.Trace.Diagnose("Network response body could not be read or stored."); }
     }
 
     /// <summary>Asks in the tab's own session: Network is enabled there, not in the driver's CDP session.</summary>

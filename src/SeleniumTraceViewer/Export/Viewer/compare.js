@@ -57,6 +57,14 @@ function show(a, b, n) {
   }
   renderRuns();
   renderRunBar();
+  wireTraceJumps($('jump-to'), rows.map(r => ({
+    step: rowStep(r), bookmark: rowLabels(r, d => d.category === 'Bookmark' && d.title)
+  })), i => {
+    $('search').value = '';
+    $('only-different').checked = false;
+    renderList();
+    choose(rows[i]);
+  });
   renderList();
   renderSummary();
   select(row || rows.find(differs) || rows[0]);
@@ -185,6 +193,8 @@ function renderPosition() {
 }
 
 // ── Steps list ───────────────────────────────────────────────────────────────
+const rowLabels = (r, label) => [...new Set([r.a, r.b].filter(Boolean).map(s => label(s.data)).filter(Boolean))].join(' ↔ ');
+const rowStep = r => rowLabels(r, d => d.step);
 const CHIPS = { failed: 'failed', step: 'step', result: 'result', network: 'network', console: 'console', dom: 'DOM', ui: 'UI' };
 function chipsHtml(r) {
   const shown = new Map();
@@ -210,22 +220,25 @@ const rowClass = r => 'action-item' + (differs(r) ? '' : ' same') + (r.rest || r
 
 function visibleRows() {
   const q = lower($('search').value), only = $('only-different').checked;
-  return rows.filter(r => (!only || differs(r) || r === state.row) && (!q || [r.a, r.b].some(s => s && lower(s.title).includes(q))));
+  return rows.filter(r => (!only || differs(r) || r === state.row)
+    && (!q || [r.a, r.b].some(s => s && (lower(s.title).includes(q) || lower(s.data.step).includes(q)))));
 }
 function renderList() {
   const list = $('action-list'), scroll = list.scrollTop;
   const shown = visibleRows();
-  list.replaceChildren(...shown.flatMap(r => {
+  list.replaceChildren(...shown.flatMap((r, i) => {
+    const step = rowStep(r);
+    const heading = step && (!i || step !== rowStep(shown[i - 1])) ? [stepHeading(step)] : [];
     const div = document.createElement('div');
     div.dataset.n = r.n;
     div.className = rowClass(r);
     div.innerHTML = rowHtml(r);
     div.onclick = () => choose(r);
-    if (!stopped || r !== stopped.row) return [div];
+    if (!stopped || r !== stopped.row) return [...heading, div];
     const note = document.createElement('div');
     note.className = 'row-note';
     note.textContent = `${stopped.other.toUpperCase()} failed and stopped here. ${count(stopped.count, 'more step')} ran in ${stopped.side.toUpperCase()}:`;
-    return [note, div];
+    return [...heading, note, div];
   }));
   if (!shown.length) list.innerHTML = `<div class="row-note">${rows.length ? 'No steps match.' : 'No steps were recorded.'}</div>`;
   list.scrollTop = scroll;
@@ -449,6 +462,7 @@ function stepTab(r) {
     : '<div class="no-data">No differences at this step.</div>';
   const results = r.a && r.b ? resultPairs(r) : (r.a || r.b).results.map(c => ({ name: commandName(c), [r.a ? 'a' : 'b']: c.error ?? c.result }));
   return list + pairTable(line('Step', s => isDisplayed(s.data) ? 'Is the element displayed?' : s.title)
+    + line('Group', s => s.data.step, false)
     + line('Outcome', s => s.failed ? 'failed' : 'passed')
     + (of(s => s.failed).some(Boolean) ? line('Error', s => s.failed ? errorText(s.error) || 'no message' : null) : '')
     + line('Took', s => fmtTime(s.end - s.start) + (s.tries.length > 1 ? `, ${s.tries.length} attempts` : ''), false)

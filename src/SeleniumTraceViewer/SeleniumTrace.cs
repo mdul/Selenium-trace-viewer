@@ -11,6 +11,12 @@ public static class SeleniumTrace
     /// <summary><c>light</c> or <c>full</c>. Overrides <see cref="TraceOptions.Detail"/>.</summary>
     public const string DetailVariable = "SELENIUM_TRACE_DETAIL";
 
+    /// <summary>Comma-separated names of recordings to capture, ignoring case.</summary>
+    public const string RecordingsVariable = "SELENIUM_TRACE_RECORDINGS";
+
+    /// <summary>Set to <c>on</c> to report capture problems to standard error.</summary>
+    public const string DiagnosticsVariable = "SELENIUM_TRACE_DIAGNOSTICS";
+
     /// <summary>
     /// Output folder (tokens allowed). Overrides the folder of the built-in file storage;
     /// a custom <see cref="ITraceStorage"/> is not affected.

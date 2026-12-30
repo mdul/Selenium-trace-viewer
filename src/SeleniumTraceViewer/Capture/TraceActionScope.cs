@@ -34,7 +34,7 @@ internal sealed class TraceActionScope : IDisposable
     public bool LeavesPageAlone { get; set; }
 
     private bool Enabled => _session.IsRecording;
-    private bool Full => _session.Options.Detail == TraceDetail.Full;
+    private bool Full => _session.Detail == TraceDetail.Full;
 
     public TraceActionScope(TraceSession session, IWebDriver driver, string pageId, string title,
         string seleniumCommand, Dictionary<string, object?>? @params = null)
@@ -48,6 +48,7 @@ internal sealed class TraceActionScope : IDisposable
         {
             PageId = pageId,
             Title = title,
+            Step = _ctx.CurrentStep,
             SeleniumCommandName = seleniumCommand,
             Status = TraceStatus.Failed,
             Params = @params ?? new(),
@@ -177,6 +178,8 @@ internal sealed class TraceActionScope : IDisposable
     private bool DialogOpen(SnapshotPhase phase)
     {
         if (_session.OpenDialogText() is not { } text) return false;
+        if (_action.BeforeDialog == null && _action.AfterDialog == null)
+            _ctx.Diagnose("Capture paused for an open dialog. Asking the driver for the page could dismiss it.");
         if (phase is SnapshotPhase.Before or SnapshotPhase.Input) _action.BeforeDialog = text;
         else _action.AfterDialog = text;
         return true;
@@ -212,11 +215,20 @@ internal sealed class TraceActionScope : IDisposable
             // ChromeDriver would close a dialog that opens while it takes the picture.
             if (_session.Network.Tabs.TryScreenshot(_ctx.CurrentWindow, out var png))
             {
-                if (png == null) { DialogOpen(phase); return null; }
+                if (png == null)
+                {
+                    if (!DialogOpen(phase)) _ctx.Diagnose($"DevTools returned no {phase} screenshot.");
+                    return null;
+                }
             }
             else
             {
-                if (DialogOpen(phase) || _driver is not ITakesScreenshot takesScreenshot) return null;
+                if (DialogOpen(phase)) return null;
+                if (_driver is not ITakesScreenshot takesScreenshot)
+                {
+                    _ctx.Diagnose("Screenshots unavailable. The driver does not implement ITakesScreenshot.");
+                    return null;
+                }
                 png = takesScreenshot.GetScreenshot().AsByteArray;
             }
             var filename = _ctx.Resources.SaveBytes($"screenshot-{_action.ActionId}-{phase.ToString().ToLowerInvariant()}", ".png", png);
@@ -235,6 +247,10 @@ internal sealed class TraceActionScope : IDisposable
             _ctx.AddScreenshot(record);
             return record.ScreenshotId;
         }
-        catch { return null; }
+        catch (Exception ex)
+        {
+            _ctx.Diagnose($"{phase} screenshot failed ({ex.GetType().Name}).");
+            return null;
+        }
     }
 }

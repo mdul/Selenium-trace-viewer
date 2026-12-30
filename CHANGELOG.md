@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-preview.1 - 2026-12-30
+
+- **Selective recording.** Choose named sections with `SELENIUM_TRACE_RECORDINGS` or `TraceOptions.RecordingNames`. Set detail per section with `Record("checkout", TraceDetail.Full)` or `Start("checkout", TraceDetail.Full)`.
+- **Named steps and bookmarks.** Group actions with `using (driver.Trace.Step("Review cart"))` and capture the current page with `driver.Trace.Bookmark("Before payment")`. Jump to either in the viewer or comparison. [Compare just checkout](https://mdul.github.io/Selenium-trace-viewer/#partial) in the live demo.
+- **Capture diagnostics.** Set `SELENIUM_TRACE_DIAGNOSTICS=on` or provide a `TraceOptions.DiagnosticLog` callback to find out why a capture was skipped or failed.
 
 - **Compare runs** of the same test or script, from two up to 20: `TraceViewer.Compare(a, b)` or `Compare(files)`, **Compare…** in the list of `TraceViewer.Open(folder)`, or `TraceViewer.ExportComparison(...)` for a self-contained HTML file. Two runs are shown side by side, with marks at the steps where the DOM, screenshot, network, console, results or errors differ. With more, an overview shows which steps differ in which run.
 - **Add traces in the browser:** drop `.trace.zip` files on the page of `TraceViewer.Open(folder)`, or on the empty one of `TraceViewer.Open()`.

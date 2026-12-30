@@ -8,7 +8,7 @@ Add `.WithTracing()` where you create the driver. Install the matching [test fra
 
 *A failing login test against [the-internet.herokuapp.com](https://the-internet.herokuapp.com/login). The selected step's DOM snapshot shows the element it found, and the Errors tab shows why the test failed. In this example the tracer masks the password in page text and the form post. [Check what redaction covers](#secrets) before sharing traces.*
 
-**[Open the live demo](https://mdul.github.io/Selenium-trace-viewer/)** to explore three Demo Shop traces in your browser.
+**[Open the live demo](https://mdul.github.io/Selenium-trace-viewer/)** to explore three Demo Shop traces, and [four runs compared](https://mdul.github.io/Selenium-trace-viewer/#compare), in your browser.
 
 Or download one of these and open it:
 - [`TheInternetTests.Login_WithWrongUser_FailsOnPurpose.html`](samples/traces/TheInternetTests.Login_WithWrongUser_FailsOnPurpose.html): the trace above. Chrome, `Full` detail (before, during and after every action).
